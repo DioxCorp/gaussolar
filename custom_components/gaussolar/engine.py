@@ -7,9 +7,10 @@ See docs/DECISIONES.md.
 The engine never reads the clock: every call receives ``now`` from the caller,
 so tests can simulate time and the HA glue decides when to evaluate.
 
-Implemented so far: data model and the start rule (margin, 10-minute hold
-that tolerates short dips, strict priority, P_nom reservation, unavailable
-production blocks starts).
+Implemented so far: data model, the start rule (margin, 10-minute hold that
+tolerates short dips, strict priority, P_nom reservation) and shutdown
+(staggered LIFO on low production, everything off after a long loss of the
+production reading).
 """
 
 from __future__ import annotations
@@ -140,6 +141,17 @@ class Action(Enum):
     TURN_OFF = "turn_off"
 
 
+class LoadState(Enum):
+    """What a load is doing, for the UI.
+
+    Only CHARGING and WAITING exist so far; DISCHARGED (finished until the
+    cycle reset), FORCED and OFF arrive with the 1/10 rule and the modes.
+    """
+
+    CHARGING = "charging"  # ON, using surplus
+    WAITING = "waiting"  # wants to charge, OFF until there is surplus
+
+
 @dataclass(frozen=True)
 class Command:
     """An order for the relay arbiter."""
@@ -182,13 +194,17 @@ class Engine:
         self._config = config
         self._loads = sorted(loads, key=lambda load: load.priority)
         self._by_id = {load.load_id: load for load in self._loads}
-        # Loads ON, in the order they were started (used for LIFO later).
+        # Loads ON, in the order they were started (LIFO shutdown).
         self._on: list[str] = []
         # Start-condition timer for the current candidate.
         self._candidate_id: str | None = None
         self._condition_since: datetime | None = None
         # Start of the current dip (below threshold or unavailable), if any.
         self._dip_since: datetime | None = None
+        # Since when production does not cover base + loads ON.
+        self._shortfall_since: datetime | None = None
+        # Since when the production reading is unavailable.
+        self._unavailable_since: datetime | None = None
 
     # -- read-only views ---------------------------------------------------
 
@@ -202,6 +218,12 @@ class Engine:
         """Sum of P_nom of every load ON (reserved from the moment of the order)."""
         return sum(self._by_id[load_id].nominal_power_w for load_id in self._on)
 
+    def load_state(self, load_id: str) -> LoadState:
+        """State of one load. A load switched off for lack of surplus is WAITING."""
+        if load_id not in self._by_id:
+            raise KeyError(load_id)
+        return LoadState.CHARGING if load_id in self._on else LoadState.WAITING
+
     def next_candidate(self) -> LoadConfig | None:
         """Highest-priority load that is OFF. Strict: never skips ahead."""
         for load in self._loads:
@@ -210,15 +232,54 @@ class Engine:
         return None
 
     def next_check_at(self) -> datetime | None:
-        """When the pending start condition will have held long enough."""
-        if self._condition_since is None:
-            return None
-        return self._condition_since + self._config.start_delay
+        """Earliest moment a pending timer expires, so the glue can re-evaluate."""
+        deadlines = []
+        if self._condition_since is not None:
+            deadlines.append(self._condition_since + self._config.start_delay)
+        if self._shortfall_since is not None:
+            deadlines.append(self._shortfall_since + self._config.stop_delay)
+        if self._unavailable_since is not None and self._on:
+            deadlines.append(
+                self._unavailable_since + self._config.production_unavailable_timeout
+            )
+        return min(deadlines, default=None)
 
     # -- decisions -----------------------------------------------------------
 
     def evaluate(self, now: datetime, production_w: float | None) -> list[Command]:
         """Decide what to do with the current production (W, None = unavailable).
+
+        Shutdown is checked first; a load is never started in the same call
+        that switches one off, nor while production is short or unavailable.
+        """
+        if production_w is None:
+            self._shortfall_since = None
+            if self._unavailable_since is None:
+                self._unavailable_since = now
+            if (
+                self._on
+                and now - self._unavailable_since
+                >= self._config.production_unavailable_timeout
+            ):
+                return self._turn_off_all()
+            return self._evaluate_start(now, None)
+
+        self._unavailable_since = None
+
+        if self._on and production_w < self._config.base_load_w + self.committed_power_w:
+            if self._shortfall_since is None:
+                self._shortfall_since = now
+            if now - self._shortfall_since >= self._config.stop_delay:
+                # One load per stop_delay: the next one needs another full wait.
+                self._shortfall_since = now
+                return [self._turn_off_last()]
+            return []
+
+        self._shortfall_since = None
+        return self._evaluate_start(now, production_w)
+
+    def _evaluate_start(self, now: datetime, production_w: float | None) -> list[Command]:
+        """Start rule.
 
         The start condition must hold for ``start_delay``. A dip (production
         below the threshold or unavailable) shorter than or equal to
@@ -263,6 +324,22 @@ class Engine:
         self._on.append(candidate.load_id)
         self._reset_start_timer()
         return [Command(candidate.load_id, Action.TURN_ON)]
+
+    def _turn_off_last(self) -> Command:
+        """LIFO: the last load started goes back to WAITING."""
+        load_id = self._on.pop()
+        self._reset_start_timer()
+        return Command(load_id, Action.TURN_OFF)
+
+    def _turn_off_all(self) -> list[Command]:
+        """Every load ON goes back to WAITING, last started first."""
+        commands = [
+            Command(load_id, Action.TURN_OFF) for load_id in reversed(self._on)
+        ]
+        self._on.clear()
+        self._shortfall_since = None
+        self._reset_start_timer()
+        return commands
 
     def _reset_start_timer(self) -> None:
         self._candidate_id = None
