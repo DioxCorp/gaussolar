@@ -1,6 +1,45 @@
 {
   "config": {
-    "step": { "user": { "title": "GausSolar", "description": "Set up GausSolar." } },
-    "abort": { "already_configured": "GausSolar is already configured." }
+    "step": {
+      "user": {
+        "title": "GausSolar",
+        "description": "Choose where GausSolar reads solar production and battery, and the house's fixed base load. Loads are added later.",
+        "data": {
+          "production_sensors": "Solar production sensors",
+          "battery_sensor": "Battery state of charge sensor (optional)",
+          "base_load_w": "Base load"
+        },
+        "data_description": {
+          "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
+          "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
+          "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W."
+        }
+      },
+      "reconfigure": {
+        "title": "Change GausSolar global inputs",
+        "description": "Change the production sensors, the battery sensor or the base load.",
+        "data": {
+          "production_sensors": "Solar production sensors",
+          "battery_sensor": "Battery state of charge sensor (optional)",
+          "base_load_w": "Base load"
+        },
+        "data_description": {
+          "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
+          "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
+          "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W."
+        }
+      }
+    },
+    "error": {
+      "production_required": "Select at least one production sensor.",
+      "production_duplicated": "The same sensor is selected twice.",
+      "entity_not_found": "The selected sensor does not exist.",
+      "invalid_power_unit": "Production sensors must report W or kW.",
+      "invalid_battery_unit": "The battery sensor must report %."
+    },
+    "abort": {
+      "already_configured": "GausSolar is already configured.",
+      "reconfigure_successful": "GausSolar has been updated."
+    }
   }
 }

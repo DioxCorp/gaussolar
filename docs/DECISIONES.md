@@ -53,10 +53,12 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 
 ### Entradas globales (una vez por instalación)
 
+Se piden al instalar GausSolar y se pueden cambiar después con «Reconfigurar» (por ejemplo, al añadir un inversor). El formulario comprueba que cada sensor existe y tiene la unidad correcta; un sensor no disponible se acepta si su unidad es conocida.
+
 | Campo | Tipo | Obligatorio | Reglas |
 |---|---|---|---|
 | Producción solar | Lista de entidades `sensor` (una o varias) | Sí, al menos una | El selector solo ofrece sensores con `device_class: power`. Unidad W o kW; internamente se trabaja en W. Si hay varios, se suman. Puede ser el inversor o un medidor propio en la línea de producción. Si no está disponible, nunca vale cero: no se arranca nada nuevo. Con varios sensores, basta con que uno no esté disponible para que la producción total se considere no disponible. |
-| Batería | Entidad `sensor` (% de carga) | No | Sin sensor de batería no se aplican las reglas de batería baja. Si el sensor existe pero no está disponible, se trata como batería baja: se aplica el límite de cargas simultáneas con batería baja (por defecto 1 carga a la vez). |
+| Batería | Entidad `sensor` (% de carga) | No | El selector solo ofrece sensores con `device_class: battery` y se exige la unidad %. Sin sensor de batería no se aplican las reglas de batería baja. Si el sensor existe pero no está disponible, se trata como batería baja: se aplica el límite de cargas simultáneas con batería baja (por defecto 1 carga a la vez). |
 | Consumo base | Número (W) | Sí | Potencia fija de la casa que no gestiona GausSolar. Configurable. |
 | Umbral de batería baja | Número (%) | Sí | Por defecto 50 %. Solo se usa si hay sensor de batería. |
 | Cargas simultáneas con batería baja | Número entero | Sí | Por defecto 1. |
