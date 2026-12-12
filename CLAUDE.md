@@ -1,0 +1,26 @@
+# CLAUDE.md — GausSolar
+
+Public Home Assistant custom integration (HACS): solar surplus load manager. Domain `gaussolar`.
+
+## Source of truth
+- `docs/DECISIONES.md` holds every agreed design decision (in Spanish). Read it before coding. If code and that file disagree, ask; do not silently change rules.
+- When a decision changes, update `docs/DECISIONES.md` in the same PR.
+
+## Language
+- Talk to the user in Spanish. Code, comments, commit messages, PRs and README in English.
+- UI strings go in `translations/en.json` and `translations/es.json` (always both).
+
+## Architecture
+- `custom_components/gaussolar/engine.py` (and siblings) = pure Python decision engine, NO `homeassistant` imports, fully unit tested.
+- HA glue (coordinator, config/options flow, platforms) stays thin and only translates between HA entities and the engine.
+- Event-driven (state-change listeners + timers), never fast polling. Single arbiter; commands idempotent, rate limited, state verified after each command. Persist state across restarts.
+- Invalid/unavailable sensors are never treated as "cold" or zero; the load stops and the turn passes.
+
+## Workflow
+- Work on a branch, open a PR to `main`; the user's brother reviews. Never push to `main` directly.
+- Small commits. Run `pytest` before every PR.
+- Test HA: `docker compose up -d` (HA 2026.12.2, isolated from production). Never touch the production HA.
+
+## Security
+- Never commit tokens, passwords, IPs, Node-RED exports or HA secrets. The repo is public.
+- Do not set `ANTHROPIC_API_KEY` in this environment (the Pro login is used).

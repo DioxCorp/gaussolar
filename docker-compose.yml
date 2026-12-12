@@ -1,0 +1,13 @@
+# Test Home Assistant, isolated from production. Same version as production.
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2
+    container_name: ha-gaussolar-test
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Madrid
+    ports:
+      - "8123:8123"
+    volumes:
+      - ./dev/config:/config
+      - ./custom_components/gaussolar:/config/custom_components/gaussolar
