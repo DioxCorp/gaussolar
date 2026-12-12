@@ -3,6 +3,7 @@
 Public Home Assistant custom integration (HACS): solar surplus load manager. Domain `gaussolar`.
 
 ## Source of truth
+- At the start of every session, read `docs/privado/CONTEXTO.md` if it exists. It is local-only and git-ignored: never commit it or copy its installation data into code or public docs.
 - `docs/DECISIONES.md` holds every agreed design decision (in Spanish). Read it before coding. If code and that file disagree, ask; do not silently change rules.
 - When a decision changes, update `docs/DECISIONES.md` in the same PR.
 

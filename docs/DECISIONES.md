@@ -8,10 +8,12 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 
 | Tema | Decisión |
 |---|---|
-| Margen de arranque | Una carga arranca si `P_solar >= P_base + suma(P_activas) + 1,25 x P_nom(nueva)`. El margen del 25 % se aplica solo a la nueva carga. |
+| Margen de arranque | Una carga arranca si `P_solar >= P_base + suma(P_activas) + 1,25 x P_nom(nueva)`. El margen del 25 % se aplica solo a la nueva carga. El factor (por defecto 1,25) es configurable: es el mismo valor para todas las cargas (por ejemplo, 1,0 para una relación 1 a 1). Un margen propio por carga podría añadirse más adelante. |
+| Prioridad estricta | Las cargas se recorren en orden de prioridad y no se salta ninguna: si la siguiente de la lista no cabe, no se enciende otra de más abajo. Cada carga tiene un número de prioridad distinto (no puede haber empates). |
+| Panel de prioridades | Habrá un panel visual en Home Assistant que muestre todas las cargas configuradas (radiadores, termo, aires acondicionados, con sus sondas y medidores) y permita reordenarlas de forma sencilla, por ejemplo arrastrando. La prioridad sale del orden de la lista, así que no puede haber empates. Se diseña en la fase de Home Assistant, después del motor. |
 | Excedente | Se usa únicamente la estimación del documento: producción solar menos consumo base fijo menos cargas gestionadas activas. Se ignoran los demás consumos de la casa; si la batería tiene que cubrirlos, se acepta. No se usa sensor de red. |
-| Espera para encender | La condición de arranque debe mantenerse **10 minutos seguidos** antes de encender la carga. |
-| Apagado por caída de producción | Rápido: **1 minuto** de margen antes de apagar, para no sobredescargar la batería y cuidar los relés. Orden LIFO (se apaga primero la última que entró). |
+| Espera para encender | La condición de arranque debe mantenerse **10 minutos seguidos** antes de encender la carga. Las bajadas cortas se ignoran: si la producción baja del umbral o deja de estar disponible durante **1 minuto o menos** (configurable), la cuenta sigue; así no cuentan las nubes sueltas ni los fallos de comunicación. Si la bajada dura más, la cuenta vuelve a empezar desde cero. Nunca se enciende una carga mientras dura una bajada. Después de encender una carga, la siguiente necesita sus propios 10 minutos. |
+| Apagado por caída de producción | Rápido: **1 minuto** de margen antes de apagar, para no sobredescargar la batería y cuidar los relés. Orden LIFO (se apaga primero la última que entró). Condición: se apaga la última carga si `P_solar < P_base + suma(P_activas)` durante **1 minuto seguido**. Al apagar no se aplica el margen del 25 %, para que haya una banda de histéresis entre arrancar y apagar. |
 | Tiempo mínimo de encendido | No se define: la espera de 10 minutos antes de encender ya evita conmutaciones continuas. |
 | Cargador del coche (VE) | **Radiadores primero; el coche con lo que quede.** El cargador sigue gestionando su propio excedente. |
 | Regla de 1/10 | Periodo de gracia de **1 minuto** tras encender. Después, si el consumo está por debajo del 10 % de `P_nom` durante **1 minuto seguido**, se considera que la carga terminó y se libera el hueco. |
@@ -26,7 +28,11 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 | Aires acondicionados | **Fase posterior, pero dentro del alcance.** Incluye equipos multisplit con una sola medida de consumo: el consumo medido se reparte entre las unidades/termostatos activos (1/N). En verano arrancan según la producción. En invierno, el calor va siempre primero a los acumuladores. |
 | Alcance | Extensión pública (HACS): el diseño debe ser general, con textos en español e inglés. |
 | Entradas globales | Genéricas, sin depender de ninguna marca: producción solar (uno o varios sensores de potencia; si son varios, se suman), batería opcional (% de carga) y consumo base fijo configurable. Una instalación sin comunicación con el inversor puede usar un medidor propio en la línea de producción. Se aceptan W y kW. El selector solo ofrece sensores con `device_class: power`. Detalle en «Modelo de datos». |
-| Producción no disponible | Si el sensor de producción no está disponible, **nunca se interpreta como cero**: no se arranca ninguna carga nueva. Cuánto esperar antes de apagar lo que ya está encendido queda pendiente de decidir. |
+| Producción no disponible | Si el sensor de producción no está disponible, **nunca se interpreta como cero**: no se arranca ninguna carga nueva. Lo que ya está encendido sigue encendido durante **5 minutos** (configurable); si pasado ese tiempo la producción sigue sin estar disponible, se apaga todo a la vez. Los 5 minutos sirven para no reaccionar a microcortes de comunicación. |
+| Validación de entradas | El flujo de configuración valida cada entidad (tipo y unidad), para evitar errores como una potencia leída como booleano o una sonda que apunta al sensor equivocado. |
+| Fuente de control (futuro) | Se reserva un campo «fuente de control» (manual forzado, autoconsumo solar, red con tarifa PVPC) para no cerrar la puerta a las tarifas. No se diseña ahora. |
+| Licencia e idiomas | Licencia **MIT**. Textos en español e inglés. |
+| Otros proyectos | No se hace fork ni se copia código de proyectos parecidos; solo se toman ideas. Lo propio de GausSolar: ciclos térmicos de acumuladores, modo Templar con sonda interna, prioridad de batería, tiempos de 10 min / 1 min, apagado LIFO, corte 1/10 por carga, reparto 1/N de un medidor compartido y modos forzados que ocupan hueco. |
 
 ## Funcionamiento del arranque, el corte y el control global
 
@@ -36,7 +42,7 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 - **Consumo base:** potencia fija de la casa que no gestiona GausSolar. Es configurable.
 - **Ejemplo** (consumo base de 900 W, radiadores de 1600 W): el primer radiador arranca con producción ≥ 900 + 2000 = 2900 W. El segundo arranca con ≥ 900 + 1600 + 2000 = 4500 W. Un sistema de peldaños fijos de 2000 W habría arrancado el segundo a 4900 W.
 - **STOP y RESET:** se mantienen como seguridad. STOP deja de dar órdenes a los automatismos: lo que esté encendido sigue encendido, no arranca ninguna carga nueva mientras STOP esté activo, y al quitarlo se reanuda el funcionamiento normal. RESET reinicia el ciclo y el estado interno al instante, sin reiniciar nada externo.
-- **Robustez:** estado guardado en disco, órdenes idempotentes, un único árbitro que gobierna cada relé (sin flujos que compitan), límite de frecuencia de órdenes por relé y comprobación del estado real tras cada orden.
+- **Robustez:** estado guardado en disco, órdenes idempotentes, un único árbitro que gobierna cada relé (sin flujos que compitan), límite de frecuencia de órdenes por relé y comprobación del estado real tras cada orden. El motor recibe la hora desde fuera, para poder simular el paso del tiempo en los tests.
 
 ## Modelo de datos
 
@@ -50,6 +56,9 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 | Umbral de batería baja | Número (%) | Sí | Por defecto 50 %. Solo se usa si hay sensor de batería. |
 | Cargas simultáneas con batería baja | Número entero | Sí | Por defecto 1. |
 | Hora de reinicio de ciclo | Hora | Sí | Por defecto 06:00. |
+| Tolerancia a bajadas antes de encender | Minutos | Sí | Por defecto 1. Una bajada de producción o de lectura de esta duración o menos no reinicia la espera de 10 minutos. |
+| Factor de margen de arranque | Número | Sí | Por defecto 1,25. El mismo para todas las cargas. Mínimo 1,0 (relación 1 a 1). |
+| Espera con producción no disponible | Minutos | Sí | Por defecto 5. Pasado este tiempo se apaga todo lo encendido a la vez. |
 
 ## Tipos de carga (qué se define en cada instancia)
 
@@ -67,8 +76,7 @@ Regla de prioridad: para **aportar calor**, el excedente va siempre primero a lo
 ## Aclaraciones y puntos a validar en pruebas
 
 1. **Cargador del coche.** "Radiadores primero" significa que el consumo del cargador **no se descuenta** al decidir si arrancan los radiadores, porque el cargador cede al seguir el excedente. Hay que comprobar en real cuánto tarda el cargador en reaccionar y si la batería o la red absorben ese retardo.
-2. **Condición de apagado (propuesta, pendiente de confirmar).** Se apaga la última carga si `P_solar < P_base + suma(P_activas)` durante 1 minuto. Es decir, sin el margen del 25 % al apagar, para que haya una banda de histéresis entre arrancar y apagar.
-3. **Regla de 1/10 con gracia de 1 minuto.** Es una elección rápida. Si en las pruebas hay falsos cortes al arrancar, se sube la gracia.
+2. **Regla de 1/10 con gracia de 1 minuto.** Es una elección rápida. Si en las pruebas hay falsos cortes al arrancar, se sube la gracia.
 
 ## Lecciones de un sistema anterior basado en sondeo (Node-RED)
 
@@ -98,7 +106,4 @@ Regla de prioridad: para **aportar calor**, el excedente va siempre primero a lo
 
 ## Pendiente de decidir
 
-- Comprobar que el nombre GausSolar (dominio `gaussolar`) está libre en GitHub y HACS.
-- Idiomas de los textos (propuesta: español e inglés).
-- Licencia del repositorio (al ser una extensión pública para HACS, el repositorio tendrá que ser público).
-- Producción no disponible: cuánto esperar antes de apagar las cargas que ya están encendidas.
+Nada pendiente por ahora. (El nombre GausSolar, dominio `gaussolar`, está comprobado como libre en GitHub y HACS.)
