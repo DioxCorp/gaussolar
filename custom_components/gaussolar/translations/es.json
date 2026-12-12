@@ -41,5 +41,112 @@
       "already_configured": "GausSolar ya está configurado.",
       "reconfigure_successful": "GausSolar se ha actualizado."
     }
+  },
+  "config_subentries": {
+    "consumer": {
+      "initiate_flow": {
+        "user": "Añadir consumidor",
+        "reconfigure": "Editar consumidor"
+      },
+      "entry_type": "Consumidor",
+      "step": {
+        "user": {
+          "title": "Añadir un consumidor",
+          "description": "Un radiador, acumulador o termo que GausSolar enciende con el excedente solar. La prioridad sale del orden de alta: el primero que añadas es el de más prioridad.",
+          "data": {
+            "name": "Nombre",
+            "area": "Zona (opcional)",
+            "kind": "Tipo",
+            "switch": "Qué lo enciende (relé)",
+            "power_sensor": "Medidor de consumo",
+            "nominal_power_w": "Potencia nominal",
+            "purpose": "Finalidad",
+            "cutoff_pct": "Umbral de la regla de 1/10"
+          },
+          "data_description": {
+            "name": "Por ejemplo, «Radiador 3».",
+            "area": "Para ordenar y agrupar en el panel.",
+            "kind": "Los aires acondicionados llegarán en una fase posterior.",
+            "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
+            "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Cada medidor solo puede pertenecer a un consumidor.",
+            "nominal_power_w": "Potencia a plena carga, en W. Se reserva desde la orden de encendido.",
+            "purpose": "Carga: se carga hasta que corta su propio termostato. Templar: se calienta hasta el objetivo de la sonda interna.",
+            "cutoff_pct": "Si tras encender consume menos de este porcentaje de la potencia nominal durante 1 minuto, pasa a Descarga. Por defecto, 10 %."
+          }
+        },
+        "reconfigure": {
+          "title": "Editar el consumidor",
+          "description": "Cambia los datos del consumidor.",
+          "data": {
+            "name": "Nombre",
+            "area": "Zona (opcional)",
+            "kind": "Tipo",
+            "switch": "Qué lo enciende (relé)",
+            "power_sensor": "Medidor de consumo",
+            "nominal_power_w": "Potencia nominal",
+            "purpose": "Finalidad",
+            "cutoff_pct": "Umbral de la regla de 1/10"
+          },
+          "data_description": {
+            "name": "Por ejemplo, «Radiador 3».",
+            "area": "Para ordenar y agrupar en el panel.",
+            "kind": "Los aires acondicionados llegarán en una fase posterior.",
+            "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
+            "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Cada medidor solo puede pertenecer a un consumidor.",
+            "nominal_power_w": "Potencia a plena carga, en W. Se reserva desde la orden de encendido.",
+            "purpose": "Carga: se carga hasta que corta su propio termostato. Templar: se calienta hasta el objetivo de la sonda interna.",
+            "cutoff_pct": "Si tras encender consume menos de este porcentaje de la potencia nominal durante 1 minuto, pasa a Descarga. Por defecto, 10 %."
+          }
+        },
+        "charge": {
+          "title": "Carga: temperatura ambiente",
+          "description": "Veto opcional de «{name}»: no se enciende si la sonda de ambiente supera la temperatura máxima.",
+          "data": {
+            "room_temp_sensor": "Sonda de ambiente (opcional)",
+            "max_room_temp_c": "Temperatura ambiente máxima"
+          },
+          "data_description": {
+            "room_temp_sensor": "Puede estar en otra zona. Sin sonda no se aplica el veto.",
+            "max_room_temp_c": "Por defecto, 23 °C."
+          }
+        },
+        "temper": {
+          "title": "Templar: sonda interna",
+          "description": "«{name}» se apaga y pasa a Descarga cuando la sonda interna llega al objetivo.",
+          "data": {
+            "internal_temp_sensor": "Sonda interna",
+            "temper_target_c": "Temperatura objetivo"
+          },
+          "data_description": {
+            "internal_temp_sensor": "Temperatura en °C. Por encima de 125 °C o sin lectura cuenta como inválida.",
+            "temper_target_c": "Temperatura a la que se considera templado."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Escribe un nombre.",
+        "name_in_use": "Ya hay un consumidor con ese nombre.",
+        "entity_not_found": "La entidad elegida no existe.",
+        "switch_in_use": "Ese relé ya pertenece a otro consumidor.",
+        "invalid_power_unit": "El medidor debe medir en W o kW.",
+        "power_sensor_in_use": "Ese medidor ya pertenece a otro consumidor.",
+        "invalid_temperature_unit": "La sonda debe medir en °C."
+      }
+    }
+  },
+  "selector": {
+    "kind": {
+      "options": {
+        "water_heater": "Termo",
+        "radiator": "Radiador sencillo",
+        "storage_heater": "Acumulador"
+      }
+    },
+    "purpose": {
+      "options": {
+        "charge": "Carga",
+        "temper": "Templar"
+      }
+    }
   }
 }

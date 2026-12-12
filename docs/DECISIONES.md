@@ -72,22 +72,24 @@ Se piden al instalar GausSolar y se pueden cambiar después con «Reconfigurar»
 
 ### Por consumidor
 
+Cada consumidor se da de alta con el botón «Añadir consumidor» de la página de GausSolar y se puede editar o borrar después. El formulario tiene dos pasos: primero lo común y después lo de su finalidad (Carga: veto de temperatura ambiente; Templar: sonda interna y objetivo). Comprueba que el nombre no está repetido, que cada relé y cada medidor pertenecen a un solo consumidor y que las unidades son correctas (W o kW; °C).
+
 | Campo | Tipo | Obligatorio | Reglas |
 |---|---|---|---|
 | Nombre | Texto | Sí | Por ejemplo, «Radiador 3». |
 | Zona | Zona de Home Assistant | No | Para ordenar y agrupar en el panel. |
-| Tipo | Termo, radiador sencillo, acumulador, aire acondicionado | Sí | |
+| Tipo | Termo, radiador sencillo, acumulador | Sí | El aire acondicionado se añade en una fase posterior, junto con su medidor compartido y el control por `climate`. |
 | Qué lo enciende | Entidad `switch` (relé) o, en aires, `climate` | Sí | |
 | Medidor de consumo | Entidad `sensor` con `device_class: power` | Casi siempre | Propio en radiadores y termo; compartido solo en aires (reparto 1/N). Sin medidor no se aplica la regla de 1/10. |
 | Sonda interna | Entidad `sensor` de temperatura | Solo en Templar | Lectura inválida por encima de 125 °C o no disponible. |
 | Sonda de ambiente | Entidad `sensor` de temperatura | No | Para el veto de temperatura máxima; puede estar en otra zona. |
 | Potencia nominal | Número (W) | Sí | Mayor que 0. |
 | Finalidad | Carga o Templar | Sí | Templar exige sonda interna y objetivo (30, 60, 90 o 125 °C). |
-| Modo | Automático, Forzado o Apagado | Sí | |
+| Modo | Automático, Forzado o Apagado | Sí | No se pide en el alta: se cambia en el día a día desde un desplegable de cada consumidor en el panel. |
 | Umbral de la regla de 1/10 | Porcentaje | Sí | Por defecto 10 %. |
 | Temperatura ambiente máxima | Número (°C) | No | Por defecto 23 °C; solo en Carga. |
 
-La prioridad no se escribe a mano: sale del orden en el panel de prioridades.
+La prioridad no se escribe a mano: sale del orden en el panel de prioridades. Mientras no exista el panel, la prioridad es el orden de alta: el primer consumidor añadido es el de más prioridad.
 
 ## Tipos de carga (qué se define en cada instancia)
 
