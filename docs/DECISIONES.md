@@ -15,15 +15,18 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 | Tiempo mínimo de encendido | No se define: la espera de 10 minutos antes de encender ya evita conmutaciones continuas. |
 | Cargador del coche (VE) | **Radiadores primero; el coche con lo que quede.** El cargador sigue gestionando su propio excedente. |
 | Regla de 1/10 | Periodo de gracia de **1 minuto** tras encender. Después, si el consumo está por debajo del 10 % de `P_nom` durante **1 minuto seguido**, se considera que la carga terminó y se libera el hueco. |
-| Reinicio de ciclo | Hora fija: **06:00** (configurable). Reinicia acumuladores gastados y marcas de modo manual. |
-| Simultaneidades con batería baja | Por debajo del umbral de batería (por defecto 50 %): **1 carga a la vez**. El umbral y el número de cargas son **configurables por instalación**, no valores fijos. Objetivo: tras días de poca producción, priorizar cargar la batería antes que dar calor, aunque se pase algo de frío. Quien tenga más batería podrá bajar el umbral. |
-| Temperatura ambiente | Se **ignora la mínima** (no se mantiene un mínimo de confort con red). La **máxima** es un veto por instancia (propuesta: 23 °C por defecto): si la sonda de estancia la alcanza, un radiador en modo Carga no se enciende, ni siquiera de noche, porque para el calor excesivo ya está el aire acondicionado. Sin sonda de estancia no hay veto. |
+| Reinicio de ciclo | Hora fija: **06:00** (configurable). Decidido. Reinicia acumuladores gastados y marcas de modo manual. |
+| Botón STOP | Deja de dar órdenes a los automatismos. Lo que esté encendido sigue encendido. No arranca ninguna carga nueva mientras STOP esté activo. Al quitarlo se reanuda el funcionamiento normal. |
+| Simultaneidades con batería baja | Por debajo del umbral de batería (por defecto 50 %): **1 carga a la vez**. El umbral y el número de cargas son **configurables por instalación**, no valores fijos. Objetivo: tras días de poca producción, priorizar cargar la batería antes que dar calor, aunque se pase algo de frío. Quien tenga más batería podrá bajar el umbral. Si el sensor de batería existe pero no está disponible, se trata como batería baja. |
+| Temperatura ambiente | Se **ignora la mínima** (no se mantiene un mínimo de confort con red). La **máxima** es un veto por instancia (**23 °C** por defecto, configurable; decidido): si la sonda de estancia la alcanza, un radiador en modo Carga no se enciende, ni siquiera de noche, porque para el calor excesivo ya está el aire acondicionado. Sin sonda de estancia no hay veto. Este veto solo se aplica a calentar (modo Carga). La gestión de temperatura de los aires acondicionados se define en su fase posterior y puede funcionar distinto; no se diseña ahora. |
 | Arranque del Templar | Mismo criterio que la Carga: espera de 10 min, margen de 1,25 × `P_nom`, batería y simultaneidad, según su posición en la lista de prioridades. Cada radiador tiene su propio objetivo de temperatura interna (opciones habituales 30, 60, 90 y 125 °C), para templar más o menos, o para dar poca temperatura a varias habitaciones en lugar de calentar fuerte una sola. El veto por temperatura ambiente máxima solo se aplica a la Carga. La finalidad (Carga o Templar) se configura en cada instancia. |
 | Sonda interna del radiador | Solo se usa en modo **Templar**, con objetivos de 30, 60, 90 o 125 °C. En modo Carga no manda: el acumulador carga hasta que su termostato corta (consumo por debajo de 1/10). Por encima de unos 125 °C o con lectura no disponible, la lectura es inválida: nunca se interpreta como frío, y el templar se detiene y pasa el turno. |
 | Días sin sol suficiente | No se enciende nada. Si hace demasiado frío y no hay batería ni producción, se tira de red de forma manual, o con una futura fuente de red/tarifa. Se prefiere pasar algo de frío antes que descargar la batería. |
 | Cifras configurables | Ninguna cifra de la instalación (potencias, capacidad de batería, consumo base) puede quedar fija en el código: las instalaciones crecen (más batería, más potencia fotovoltaica). |
 | Aires acondicionados | **Fase posterior, pero dentro del alcance.** Incluye equipos multisplit con una sola medida de consumo: el consumo medido se reparte entre las unidades/termostatos activos (1/N). En verano arrancan según la producción. En invierno, el calor va siempre primero a los acumuladores. |
 | Alcance | Extensión pública (HACS): el diseño debe ser general, con textos en español e inglés. |
+| Entradas globales | Genéricas, sin depender de ninguna marca: producción solar (uno o varios sensores de potencia; si son varios, se suman), batería opcional (% de carga) y consumo base fijo configurable. Una instalación sin comunicación con el inversor puede usar un medidor propio en la línea de producción. Se aceptan W y kW. El selector solo ofrece sensores con `device_class: power`. Detalle en «Modelo de datos». |
+| Producción no disponible | Si el sensor de producción no está disponible, **nunca se interpreta como cero**: no se arranca ninguna carga nueva. Cuánto esperar antes de apagar lo que ya está encendido queda pendiente de decidir. |
 
 ## Funcionamiento del arranque, el corte y el control global
 
@@ -32,8 +35,21 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 - **Equipo ya caliente:** si tras el periodo de gracia el consumo no ha superado el 10 % de `P_nom`, se considera que ya estaba cargado: se apaga la orden y se marca el hueco como gastado, en lugar de esperar indefinidamente.
 - **Consumo base:** potencia fija de la casa que no gestiona GausSolar. Es configurable.
 - **Ejemplo** (consumo base de 900 W, radiadores de 1600 W): el primer radiador arranca con producción ≥ 900 + 2000 = 2900 W. El segundo arranca con ≥ 900 + 1600 + 2000 = 4500 W. Un sistema de peldaños fijos de 2000 W habría arrancado el segundo a 4900 W.
-- **STOP y RESET:** se mantienen como seguridad. STOP deja de enviar órdenes. RESET reinicia el ciclo y el estado interno al instante, sin reiniciar nada externo.
+- **STOP y RESET:** se mantienen como seguridad. STOP deja de dar órdenes a los automatismos: lo que esté encendido sigue encendido, no arranca ninguna carga nueva mientras STOP esté activo, y al quitarlo se reanuda el funcionamiento normal. RESET reinicia el ciclo y el estado interno al instante, sin reiniciar nada externo.
 - **Robustez:** estado guardado en disco, órdenes idempotentes, un único árbitro que gobierna cada relé (sin flujos que compitan), límite de frecuencia de órdenes por relé y comprobación del estado real tras cada orden.
+
+## Modelo de datos
+
+### Entradas globales (una vez por instalación)
+
+| Campo | Tipo | Obligatorio | Reglas |
+|---|---|---|---|
+| Producción solar | Lista de entidades `sensor` (una o varias) | Sí, al menos una | El selector solo ofrece sensores con `device_class: power`. Unidad W o kW; internamente se trabaja en W. Si hay varios, se suman. Puede ser el inversor o un medidor propio en la línea de producción. Si no está disponible, nunca vale cero: no se arranca nada nuevo. Con varios sensores, basta con que uno no esté disponible para que la producción total se considere no disponible. |
+| Batería | Entidad `sensor` (% de carga) | No | Sin sensor de batería no se aplican las reglas de batería baja. Si el sensor existe pero no está disponible, se trata como batería baja: se aplica el límite de cargas simultáneas con batería baja (por defecto 1 carga a la vez). |
+| Consumo base | Número (W) | Sí | Potencia fija de la casa que no gestiona GausSolar. Configurable. |
+| Umbral de batería baja | Número (%) | Sí | Por defecto 50 %. Solo se usa si hay sensor de batería. |
+| Cargas simultáneas con batería baja | Número entero | Sí | Por defecto 1. |
+| Hora de reinicio de ciclo | Hora | Sí | Por defecto 06:00. |
 
 ## Tipos de carga (qué se define en cada instancia)
 
@@ -85,6 +101,4 @@ Regla de prioridad: para **aportar calor**, el excedente va siempre primero a lo
 - Comprobar que el nombre GausSolar (dominio `gaussolar`) está libre en GitHub y HACS.
 - Idiomas de los textos (propuesta: español e inglés).
 - Licencia del repositorio (al ser una extensión pública para HACS, el repositorio tendrá que ser público).
-- Hora del reinicio de ciclo por defecto (propuesta: 06:00).
-- Temperatura ambiente máxima por defecto del veto (propuesta: 23 °C).
-- Qué debe pasar con las cargas encendidas al pulsar STOP (propuesta: se quedan como están y la integración deja de dar órdenes).
+- Producción no disponible: cuánto esperar antes de apagar las cargas que ya están encendidas.
