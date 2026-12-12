@@ -1,0 +1,90 @@
+# Decisiones de diseño
+
+Registro de decisiones del proyecto (gestor de cargas por excedente solar para Home Assistant). Se completa y se corrige a medida que se prueba. Fecha de la primera versión: 12-12-2026.
+
+Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada instalación configura los suyos.
+
+## Decisiones cerradas
+
+| Tema | Decisión |
+|---|---|
+| Margen de arranque | Una carga arranca si `P_solar >= P_base + suma(P_activas) + 1,25 x P_nom(nueva)`. El margen del 25 % se aplica solo a la nueva carga. |
+| Excedente | Se usa únicamente la estimación del documento: producción solar menos consumo base fijo menos cargas gestionadas activas. Se ignoran los demás consumos de la casa; si la batería tiene que cubrirlos, se acepta. No se usa sensor de red. |
+| Espera para encender | La condición de arranque debe mantenerse **10 minutos seguidos** antes de encender la carga. |
+| Apagado por caída de producción | Rápido: **1 minuto** de margen antes de apagar, para no sobredescargar la batería y cuidar los relés. Orden LIFO (se apaga primero la última que entró). |
+| Tiempo mínimo de encendido | No se define: la espera de 10 minutos antes de encender ya evita conmutaciones continuas. |
+| Cargador del coche (VE) | **Radiadores primero; el coche con lo que quede.** El cargador sigue gestionando su propio excedente. |
+| Regla de 1/10 | Periodo de gracia de **1 minuto** tras encender. Después, si el consumo está por debajo del 10 % de `P_nom` durante **1 minuto seguido**, se considera que la carga terminó y se libera el hueco. |
+| Reinicio de ciclo | Hora fija: **06:00** (configurable). Reinicia acumuladores gastados y marcas de modo manual. |
+| Simultaneidades con batería baja | Por debajo del umbral de batería (por defecto 50 %): **1 carga a la vez**. El umbral y el número de cargas son **configurables por instalación**, no valores fijos. Objetivo: tras días de poca producción, priorizar cargar la batería antes que dar calor, aunque se pase algo de frío. Quien tenga más batería podrá bajar el umbral. |
+| Temperatura ambiente | Se **ignora la mínima** (no se mantiene un mínimo de confort con red). La **máxima** es un veto por instancia (propuesta: 23 °C por defecto): si la sonda de estancia la alcanza, un radiador en modo Carga no se enciende, ni siquiera de noche, porque para el calor excesivo ya está el aire acondicionado. Sin sonda de estancia no hay veto. |
+| Arranque del Templar | Mismo criterio que la Carga: espera de 10 min, margen de 1,25 × `P_nom`, batería y simultaneidad, según su posición en la lista de prioridades. Cada radiador tiene su propio objetivo de temperatura interna (opciones habituales 30, 60, 90 y 125 °C), para templar más o menos, o para dar poca temperatura a varias habitaciones en lugar de calentar fuerte una sola. El veto por temperatura ambiente máxima solo se aplica a la Carga. La finalidad (Carga o Templar) se configura en cada instancia. |
+| Sonda interna del radiador | Solo se usa en modo **Templar**, con objetivos de 30, 60, 90 o 125 °C. En modo Carga no manda: el acumulador carga hasta que su termostato corta (consumo por debajo de 1/10). Por encima de unos 125 °C o con lectura no disponible, la lectura es inválida: nunca se interpreta como frío, y el templar se detiene y pasa el turno. |
+| Días sin sol suficiente | No se enciende nada. Si hace demasiado frío y no hay batería ni producción, se tira de red de forma manual, o con una futura fuente de red/tarifa. Se prefiere pasar algo de frío antes que descargar la batería. |
+| Cifras configurables | Ninguna cifra de la instalación (potencias, capacidad de batería, consumo base) puede quedar fija en el código: las instalaciones crecen (más batería, más potencia fotovoltaica). |
+| Aires acondicionados | **Fase posterior, pero dentro del alcance.** Incluye equipos multisplit con una sola medida de consumo: el consumo medido se reparte entre las unidades/termostatos activos (1/N). En verano arrancan según la producción. En invierno, el calor va siempre primero a los acumuladores. |
+| Alcance | Extensión pública (HACS): el diseño debe ser general, con textos en español e inglés. |
+
+## Funcionamiento del arranque, el corte y el control global
+
+- **Potencia nominal manual:** cada instancia define su `P_nom` aunque tenga medidor en tiempo real. Al encender, el gestor **reserva `P_nom`** como carga comprometida desde la orden, sin esperar a que el medidor suba, para no arrancar otra carga antes de que la primera esté a plena potencia.
+- **Medidor en tiempo real:** solo vigila el corte autónomo del equipo (su termostato propio). El consumo nunca llega a cero (reposo de 5-10 W), por eso el corte se detecta con el umbral de 1/10 de `P_nom` (por defecto 10 %, configurable por instancia).
+- **Equipo ya caliente:** si tras el periodo de gracia el consumo no ha superado el 10 % de `P_nom`, se considera que ya estaba cargado: se apaga la orden y se marca el hueco como gastado, en lugar de esperar indefinidamente.
+- **Consumo base:** potencia fija de la casa que no gestiona GausSolar. Es configurable.
+- **Ejemplo** (consumo base de 900 W, radiadores de 1600 W): el primer radiador arranca con producción ≥ 900 + 2000 = 2900 W. El segundo arranca con ≥ 900 + 1600 + 2000 = 4500 W. Un sistema de peldaños fijos de 2000 W habría arrancado el segundo a 4900 W.
+- **STOP y RESET:** se mantienen como seguridad. STOP deja de enviar órdenes. RESET reinicia el ciclo y el estado interno al instante, sin reiniciar nada externo.
+- **Robustez:** estado guardado en disco, órdenes idempotentes, un único árbitro que gobierna cada relé (sin flujos que compitan), límite de frecuencia de órdenes por relé y comprobación del estado real tras cada orden.
+
+## Tipos de carga (qué se define en cada instancia)
+
+Cada instancia define: relé o interruptor que se activa, sensor de consumo (casi siempre) y, **opcionalmente**, una sonda de temperatura (interna, de ambiente o ninguna). La sonda de ambiente puede estar en otra zona distinta de la del radiador.
+
+| Tipo | Ejemplo | Cómo funciona |
+|---|---|---|
+| Termo | Termo eléctrico | Solo relé y medidor. Su termostato corta al llegar a temperatura y el consumo cae (regla de 1/10). |
+| Radiador sencillo | Radiador 1, radiador 2 | Solo relé y medidor, sin sonda interna. Se enciende con excedente y **funciona hasta que deja de consumir** (regla de 1/10). No hay temperatura objetivo: el fin es aportar calor a la casa, no climatizar. |
+| Acumulador con sonda interna | Radiador 3 a radiador N | Dos finalidades excluyentes: **Carga** (hasta que su termostato corte por consumo) y **Templar** (objetivo de temperatura interna de 30, 60, 90 o 125 °C, para aprovechar excedente y evitar humedades y olores). La sonda interna solo manda en el templar. Una sonda externa o un sensor de ambiente inalámbrico sirve como referencia de la habitación. Una lectura inválida detiene el templar. |
+| Aire acondicionado (fase posterior) | Split de una habitación o multisplit | Control por la entidad `climate`. El consumo se mide con un medidor o pinza, solo lectura. |
+
+Regla de prioridad: para **aportar calor**, el excedente va siempre primero a los acumuladores. Los aires se usan para **frío** en verano.
+
+## Aclaraciones y puntos a validar en pruebas
+
+1. **Cargador del coche.** "Radiadores primero" significa que el consumo del cargador **no se descuenta** al decidir si arrancan los radiadores, porque el cargador cede al seguir el excedente. Hay que comprobar en real cuánto tarda el cargador en reaccionar y si la batería o la red absorben ese retardo.
+2. **Condición de apagado (propuesta, pendiente de confirmar).** Se apaga la última carga si `P_solar < P_base + suma(P_activas)` durante 1 minuto. Es decir, sin el margen del 25 % al apagar, para que haya una banda de histéresis entre arrancar y apagar.
+3. **Regla de 1/10 con gracia de 1 minuto.** Es una elección rápida. Si en las pruebas hay falsos cortes al arrancar, se sube la gracia.
+
+## Lecciones de un sistema anterior basado en sondeo (Node-RED)
+
+**Cómo funcionaba**
+- Cada 3 segundos leía la producción solar (p. ej. `sensor.pv_power`), un interruptor de seguridad (p. ej. `input_boolean.gaussolar_stop`) y, por cada radiador, unos 14 datos: consumo, temperaturas, modo, prioridad, estado de carga y contador.
+- Número de cargas permitidas = el menor entre la parte entera de `(producción - potencia reservada) / potencia por paso` y el límite configurado.
+- Se ordenaba por prioridad (número menor primero). Cada ciclo partía con todos los relés apagados y solo encendía los que cabían.
+- Modos por radiador: 0 apagado, 1 automático, 2 forzado encendido.
+- Un radiador en carga esperaba 15 s. Después, si consumía más de 50 W y su sonda interna no superaba el máximo del rango, seguía. Si no, se marcaba como cargado y quedaba en descarga hasta el reinicio.
+- Rangos de trabajo: 30-60 °C, 60-90 °C y 90-120 °C. El máximo es donde para de cargar; el mínimo solo servía para un reencendido que estaba desactivado. Las cargas sin sonda usaban una temperatura interna ficticia y paraban solo por consumo.
+- Reinicio diario y al pulsar RESET: marca todos como pendientes de carga.
+- Datos que se leían pero **no se usaban**: la potencia nominal (fija para todos), las temperaturas ambiente mínima, máxima y real, y la batería.
+
+**Causas probables de los cuelgues y errores**
+1. Uniones (`join`) con número fijo de mensajes y sin tiempo de espera: si un sensor no respondía, el ciclo quedaba esperando o se descuadraba.
+2. Más de cien lecturas y 10 órdenes a relés cada 3 segundos.
+3. Errores de configuración por carga (una potencia leída como booleano, una sonda interna apuntando al sensor de ambiente) que el sistema no detectaba.
+4. Los forzados no ocupaban hueco, y la comprobación de seguridad recorría por identificador, no por prioridad.
+5. El reencendido horario no podía activarse nunca, porque el contador se ponía a 0.
+6. Un comentario del propio código reconoce que a veces entraba "basura" en las variables.
+7. Un radiador tenía sus sensores en "no disponible": es un caso real para la regla de lecturas inválidas (no se debe tratar como frío).
+
+**Para el nuevo diseño**
+- Modos por instancia: apagado, automático y forzado encendido. El forzado ocupa un hueco.
+- Potencia nominal propia de cada instancia y corte por 1/10, en lugar del umbral fijo de 50 W.
+- Funcionamiento por cambios de estado, enviando órdenes solo cuando algo cambia, no cada 3 segundos.
+
+## Pendiente de decidir
+
+- Comprobar que el nombre GausSolar (dominio `gaussolar`) está libre en GitHub y HACS.
+- Idiomas de los textos (propuesta: español e inglés).
+- Licencia del repositorio (al ser una extensión pública para HACS, el repositorio tendrá que ser público).
+- Hora del reinicio de ciclo por defecto (propuesta: 06:00).
+- Temperatura ambiente máxima por defecto del veto (propuesta: 23 °C).
+- Qué debe pasar con las cargas encendidas al pulsar STOP (propuesta: se quedan como están y la integración deja de dar órdenes).
