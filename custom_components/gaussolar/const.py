@@ -21,19 +21,17 @@ CONF_KIND = "kind"
 CONF_SWITCH = "switch"
 CONF_POWER_SENSOR = "power_sensor"
 CONF_NOMINAL_POWER_W = "nominal_power_w"
-CONF_PURPOSE = "purpose"
 CONF_CUTOFF_PCT = "cutoff_pct"
 CONF_ROOM_TEMP_SENSOR = "room_temp_sensor"
 CONF_MAX_ROOM_TEMP_C = "max_room_temp_c"
 CONF_INTERNAL_TEMP_SENSOR = "internal_temp_sensor"
-CONF_TEMPER_TARGET_C = "temper_target_c"
 
-# Air conditioners come in a later phase.
-KINDS = ("water_heater", "radiator", "storage_heater")
-PURPOSE_CHARGE = "charge"
-PURPOSE_TEMPER = "temper"
-PURPOSES = (PURPOSE_CHARGE, PURPOSE_TEMPER)
-TEMPER_TARGETS_C = (30, 60, 90, 125)
+# A resistive load (water heater, plain radiator) is only switched and
+# metered; a storage heater also has an internal probe, so it can be
+# tempered. Air conditioners come in a later phase.
+KIND_RESISTIVE_LOAD = "resistive_load"
+KIND_STORAGE_HEATER = "storage_heater"
+KINDS = (KIND_RESISTIVE_LOAD, KIND_STORAGE_HEATER)
 
 DEFAULT_CUTOFF_PCT = 10
 DEFAULT_MAX_ROOM_TEMP_C = 23

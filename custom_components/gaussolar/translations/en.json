@@ -52,7 +52,7 @@
       "step": {
         "user": {
           "title": "Add a consumer",
-          "description": "A radiator, storage heater or water heater that GausSolar turns on with solar surplus. Priority follows the order in which consumers are added: the first one has the highest priority.",
+          "description": "An appliance that GausSolar turns on with solar surplus. Priority follows the order in which consumers are added: the first one has the highest priority.",
           "data": {
             "name": "Name",
             "area": "Area (optional)",
@@ -60,18 +60,20 @@
             "switch": "What turns it on (relay)",
             "power_sensor": "Power meter",
             "nominal_power_w": "Nominal power",
-            "purpose": "Purpose",
-            "cutoff_pct": "1/10 rule threshold"
+            "cutoff_pct": "1/10 rule threshold",
+            "room_temp_sensor": "Room temperature sensor (optional)",
+            "max_room_temp_c": "Maximum room temperature"
           },
           "data_description": {
             "name": "For example, \"Radiator 3\".",
             "area": "Used to sort and group consumers in the panel.",
-            "kind": "Air conditioners come in a later phase.",
+            "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: also has an internal probe, so it can be tempered. Air conditioners come in a later phase.",
             "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
             "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. Each meter can belong to only one consumer.",
             "nominal_power_w": "Power at full load, in W. It is reserved from the moment of the ON command.",
-            "purpose": "Charge: heats until its own thermostat cuts off. Temper: heats until the internal probe reaches the target.",
-            "cutoff_pct": "If, after switching on, it draws less than this percentage of its nominal power for 1 minute, it moves to Discharged. Default 10 %."
+            "cutoff_pct": "If, after switching on, it draws less than this percentage of its nominal power for 1 minute, it moves to Discharged. Default 10 %.",
+            "room_temp_sensor": "Optional veto: in Charge it does not turn on while this sensor is above the maximum temperature. It may be in another area.",
+            "max_room_temp_c": "Default 23 °C. Only used with a room sensor."
           }
         },
         "reconfigure": {
@@ -84,42 +86,30 @@
             "switch": "What turns it on (relay)",
             "power_sensor": "Power meter",
             "nominal_power_w": "Nominal power",
-            "purpose": "Purpose",
-            "cutoff_pct": "1/10 rule threshold"
-          },
-          "data_description": {
-            "name": "For example, \"Radiator 3\".",
-            "area": "Used to sort and group consumers in the panel.",
-            "kind": "Air conditioners come in a later phase.",
-            "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
-            "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. Each meter can belong to only one consumer.",
-            "nominal_power_w": "Power at full load, in W. It is reserved from the moment of the ON command.",
-            "purpose": "Charge: heats until its own thermostat cuts off. Temper: heats until the internal probe reaches the target.",
-            "cutoff_pct": "If, after switching on, it draws less than this percentage of its nominal power for 1 minute, it moves to Discharged. Default 10 %."
-          }
-        },
-        "charge": {
-          "title": "Charge: room temperature",
-          "description": "Optional veto for \"{name}\": it does not turn on while the room sensor is above the maximum temperature.",
-          "data": {
+            "cutoff_pct": "1/10 rule threshold",
             "room_temp_sensor": "Room temperature sensor (optional)",
             "max_room_temp_c": "Maximum room temperature"
           },
           "data_description": {
-            "room_temp_sensor": "It may be in another area. Without a sensor the veto does not apply.",
-            "max_room_temp_c": "Default 23 °C."
+            "name": "For example, \"Radiator 3\".",
+            "area": "Used to sort and group consumers in the panel.",
+            "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: also has an internal probe, so it can be tempered. Air conditioners come in a later phase.",
+            "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
+            "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. Each meter can belong to only one consumer.",
+            "nominal_power_w": "Power at full load, in W. It is reserved from the moment of the ON command.",
+            "cutoff_pct": "If, after switching on, it draws less than this percentage of its nominal power for 1 minute, it moves to Discharged. Default 10 %.",
+            "room_temp_sensor": "Optional veto: in Charge it does not turn on while this sensor is above the maximum temperature. It may be in another area.",
+            "max_room_temp_c": "Default 23 °C. Only used with a room sensor."
           }
         },
-        "temper": {
-          "title": "Temper: internal probe",
-          "description": "\"{name}\" switches off and moves to Discharged when the internal probe reaches the target.",
+        "storage": {
+          "title": "Storage heater: internal probe",
+          "description": "The internal probe of \"{name}\". It lets you temper it from the panel and see its temperature.",
           "data": {
-            "internal_temp_sensor": "Internal probe",
-            "temper_target_c": "Target temperature"
+            "internal_temp_sensor": "Internal probe"
           },
           "data_description": {
-            "internal_temp_sensor": "Temperature in °C. Above 125 °C or without a reading it counts as invalid.",
-            "temper_target_c": "Temperature at which it counts as tempered."
+            "internal_temp_sensor": "Temperature in °C. Above 125 °C or without a reading it counts as invalid."
           }
         }
       },
@@ -137,15 +127,8 @@
   "selector": {
     "kind": {
       "options": {
-        "water_heater": "Water heater",
-        "radiator": "Simple radiator",
+        "resistive_load": "Resistive load",
         "storage_heater": "Storage heater"
-      }
-    },
-    "purpose": {
-      "options": {
-        "charge": "Charge",
-        "temper": "Temper"
       }
     }
   }

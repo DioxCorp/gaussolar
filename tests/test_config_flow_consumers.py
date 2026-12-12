@@ -20,20 +20,17 @@ from custom_components.gaussolar.const import (
     CONF_NOMINAL_POWER_W,
     CONF_POWER_SENSOR,
     CONF_PRODUCTION_SENSORS,
-    CONF_PURPOSE,
     CONF_ROOM_TEMP_SENSOR,
     CONF_SWITCH,
-    CONF_TEMPER_TARGET_C,
     DOMAIN,
     SUBENTRY_CONSUMER,
 )
 
 RADIATOR_1 = {
-    CONF_KIND: "radiator",
+    CONF_KIND: "resistive_load",
     CONF_SWITCH: "switch.radiator_1",
     CONF_POWER_SENSOR: "sensor.radiator_1_power",
     CONF_NOMINAL_POWER_W: 1600.0,
-    CONF_PURPOSE: "charge",
     CONF_CUTOFF_PCT: 10.0,
     CONF_MAX_ROOM_TEMP_C: 23.0,
 }
@@ -91,12 +88,12 @@ def entry(hass: HomeAssistant) -> MockConfigEntry:
 def common(**overrides) -> dict:
     data = {
         CONF_NAME: "Radiador 2",
-        CONF_KIND: "radiator",
+        CONF_KIND: "resistive_load",
         CONF_SWITCH: "switch.radiator_2",
         CONF_POWER_SENSOR: "sensor.radiator_2_power",
         CONF_NOMINAL_POWER_W: 1600,
-        CONF_PURPOSE: "charge",
         CONF_CUTOFF_PCT: 10,
+        CONF_MAX_ROOM_TEMP_C: 23,
     }
     data.update(overrides)
     return data
@@ -118,46 +115,39 @@ def consumers(entry: MockConfigEntry) -> dict[str, dict]:
     return {sub.title: dict(sub.data) for sub in entry.subentries.values()}
 
 
-async def test_add_charge_consumer(hass, entry):
-    result = await add(hass, entry, common())
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "charge"
-
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {CONF_ROOM_TEMP_SENSOR: "sensor.room", CONF_MAX_ROOM_TEMP_C: 22.5},
+async def test_add_resistive_load_in_one_step(hass, entry):
+    result = await add(
+        hass,
+        entry,
+        common(room_temp_sensor="sensor.room", max_room_temp_c=22.5),
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert consumers(entry)["Radiador 2"] == {
-        CONF_KIND: "radiator",
+        CONF_KIND: "resistive_load",
         CONF_SWITCH: "switch.radiator_2",
         CONF_POWER_SENSOR: "sensor.radiator_2_power",
         CONF_NOMINAL_POWER_W: 1600.0,
-        CONF_PURPOSE: "charge",
         CONF_CUTOFF_PCT: 10.0,
         CONF_ROOM_TEMP_SENSOR: "sensor.room",
         CONF_MAX_ROOM_TEMP_C: 22.5,
     }
 
 
-async def test_add_temper_consumer_without_meter(hass, entry):
-    user_input = common(purpose="temper")
+async def test_storage_heater_asks_for_its_internal_probe(hass, entry):
+    user_input = common(kind="storage_heater")
     del user_input[CONF_POWER_SENSOR]
     result = await add(hass, entry, user_input)
-    assert result["step_id"] == "temper"
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "storage"
 
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {
-            CONF_INTERNAL_TEMP_SENSOR: "sensor.radiator_2_internal",
-            CONF_TEMPER_TARGET_C: "60",
-        },
+        result["flow_id"], {CONF_INTERNAL_TEMP_SENSOR: "sensor.radiator_2_internal"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     data = consumers(entry)["Radiador 2"]
+    assert data[CONF_KIND] == "storage_heater"
     assert CONF_POWER_SENSOR not in data
     assert data[CONF_INTERNAL_TEMP_SENSOR] == "sensor.radiator_2_internal"
-    assert data[CONF_TEMPER_TARGET_C] == 60
 
 
 @pytest.mark.parametrize(
@@ -173,6 +163,11 @@ async def test_add_temper_consumer_without_meter(hass, entry):
             "power_sensor_in_use",
         ),
         ({CONF_POWER_SENSOR: "sensor.energy"}, CONF_POWER_SENSOR, "invalid_power_unit"),
+        (
+            {CONF_ROOM_TEMP_SENSOR: "sensor.room_f"},
+            CONF_ROOM_TEMP_SENSOR,
+            "invalid_temperature_unit",
+        ),
     ],
 )
 async def test_invalid_common_inputs(hass, entry, overrides, field, error):
@@ -182,62 +177,54 @@ async def test_invalid_common_inputs(hass, entry, overrides, field, error):
     assert result["errors"] == {field: error}
 
 
-async def test_temperature_sensors_must_be_celsius(hass, entry):
-    result = await add(hass, entry, common())
+async def test_internal_probe_must_be_celsius(hass, entry):
+    result = await add(hass, entry, common(kind="storage_heater"))
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {CONF_ROOM_TEMP_SENSOR: "sensor.room_f", CONF_MAX_ROOM_TEMP_C: 23},
+        result["flow_id"], {CONF_INTERNAL_TEMP_SENSOR: "sensor.room_f"}
     )
-    assert result["errors"] == {CONF_ROOM_TEMP_SENSOR: "invalid_temperature_unit"}
-
-    result = await add(hass, entry, common(purpose="temper"))
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {CONF_INTERNAL_TEMP_SENSOR: "sensor.room_f", CONF_TEMPER_TARGET_C: "60"},
-    )
+    assert result["step_id"] == "storage"
     assert result["errors"] == {CONF_INTERNAL_TEMP_SENSOR: "invalid_temperature_unit"}
 
 
-async def test_edit_consumer_from_charge_to_temper(hass, entry):
+async def test_edit_resistive_load_into_storage_heater_and_back(hass, entry):
     subentry_id = next(iter(entry.subentries))
-    result = await entry.start_subentry_reconfigure_flow(hass, subentry_id)
-    assert result["step_id"] == "reconfigure"
+    own = common(
+        name="Radiador 1",
+        switch="switch.radiator_1",
+        power_sensor="sensor.radiator_1_power",
+    )
 
     # Keeping its own name, relay and meter is not a conflict.
+    result = await entry.start_subentry_reconfigure_flow(hass, subentry_id)
+    assert result["step_id"] == "reconfigure"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        common(
-            name="Radiador 1",
-            switch="switch.radiator_1",
-            power_sensor="sensor.radiator_1_power",
-            purpose="temper",
-        ),
+        result["flow_id"], {**own, CONF_KIND: "storage_heater"}
     )
-    assert result["step_id"] == "temper"
+    assert result["step_id"] == "storage"
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {
-            CONF_INTERNAL_TEMP_SENSOR: "sensor.radiator_1_internal",
-            CONF_TEMPER_TARGET_C: "90",
-        },
+        result["flow_id"], {CONF_INTERNAL_TEMP_SENSOR: "sensor.radiator_1_internal"}
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
     data = consumers(entry)["Radiador 1"]
-    assert data[CONF_PURPOSE] == "temper"
-    assert data[CONF_TEMPER_TARGET_C] == 90
-    assert CONF_MAX_ROOM_TEMP_C not in data  # Charge-only field dropped.
+    assert data[CONF_KIND] == "storage_heater"
+    assert data[CONF_INTERNAL_TEMP_SENSOR] == "sensor.radiator_1_internal"
+
+    result = await entry.start_subentry_reconfigure_flow(hass, subentry_id)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], own
+    )
+    assert result["type"] is FlowResultType.ABORT
+    data = consumers(entry)["Radiador 1"]
+    assert data[CONF_KIND] == "resistive_load"
+    assert CONF_INTERNAL_TEMP_SENSOR not in data  # Storage-only field dropped.
 
 
 async def test_consumers_keep_the_order_they_were_added(hass, entry):
     hass.states.async_set("switch.water_heater", "off")
-    for name, switch in (("Termo", "switch.water_heater"), ("Radiador 2", None)):
-        user_input = common(name=name)
-        if switch:
-            user_input.update(kind="water_heater", switch=switch)
-            del user_input[CONF_POWER_SENSOR]
+    termo = common(name="Termo", switch="switch.water_heater")
+    del termo[CONF_POWER_SENSOR]
+    for user_input in (termo, common()):
         result = await add(hass, entry, user_input)
-        await hass.config_entries.subentries.async_configure(
-            result["flow_id"], {CONF_MAX_ROOM_TEMP_C: 23}
-        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
     assert list(consumers(entry)) == ["Radiador 1", "Termo", "Radiador 2"]

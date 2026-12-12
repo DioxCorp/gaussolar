@@ -38,22 +38,17 @@ from .const import (
     CONF_NOMINAL_POWER_W,
     CONF_POWER_SENSOR,
     CONF_PRODUCTION_SENSORS,
-    CONF_PURPOSE,
     CONF_ROOM_TEMP_SENSOR,
     CONF_SWITCH,
-    CONF_TEMPER_TARGET_C,
     DEFAULT_CUTOFF_PCT,
     DEFAULT_MAX_ROOM_TEMP_C,
     DOMAIN,
+    KIND_STORAGE_HEATER,
     KINDS,
     MAX_BASE_LOAD_W,
     MAX_NOMINAL_POWER_W,
     POWER_UNITS,
-    PURPOSE_CHARGE,
-    PURPOSE_TEMPER,
-    PURPOSES,
     SUBENTRY_CONSUMER,
-    TEMPER_TARGETS_C,
     TEMPERATURE_UNIT,
 )
 
@@ -189,7 +184,19 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
+
 # --- Consumers (config subentries) -----------------------------------------
+#
+# The form only asks how a consumer is wired. Whether a storage heater is
+# charged or tempered (and to what target) is chosen day to day in the
+# panel, like the Auto/Forced/Off mode; until the panel exists, every
+# consumer runs in Charge.
+
+TEMPERATURE_SENSOR = selector.EntitySelector(
+    selector.EntitySelectorConfig(
+        domain="sensor", device_class=SensorDeviceClass.TEMPERATURE
+    )
+)
 
 CONSUMER_SCHEMA = vol.Schema(
     {
@@ -199,7 +206,7 @@ CONSUMER_SCHEMA = vol.Schema(
             selector.SelectSelectorConfig(
                 options=list(KINDS),
                 translation_key=CONF_KIND,
-                mode=selector.SelectSelectorMode.DROPDOWN,
+                mode=selector.SelectSelectorMode.LIST,
             )
         ),
         vol.Required(CONF_SWITCH): selector.EntitySelector(
@@ -219,13 +226,6 @@ CONSUMER_SCHEMA = vol.Schema(
                 mode=selector.NumberSelectorMode.BOX,
             )
         ),
-        vol.Required(CONF_PURPOSE, default=PURPOSE_CHARGE): selector.SelectSelector(
-            selector.SelectSelectorConfig(
-                options=list(PURPOSES),
-                translation_key=CONF_PURPOSE,
-                mode=selector.SelectSelectorMode.LIST,
-            )
-        ),
         vol.Required(CONF_CUTOFF_PCT, default=DEFAULT_CUTOFF_PCT): (
             selector.NumberSelector(
                 selector.NumberSelectorConfig(
@@ -237,17 +237,6 @@ CONSUMER_SCHEMA = vol.Schema(
                 )
             )
         ),
-    }
-)
-
-TEMPERATURE_SENSOR = selector.EntitySelector(
-    selector.EntitySelectorConfig(
-        domain="sensor", device_class=SensorDeviceClass.TEMPERATURE
-    )
-)
-
-CHARGE_SCHEMA = vol.Schema(
-    {
         vol.Optional(CONF_ROOM_TEMP_SENSOR): TEMPERATURE_SENSOR,
         vol.Required(
             CONF_MAX_ROOM_TEMP_C, default=DEFAULT_MAX_ROOM_TEMP_C
@@ -263,19 +252,8 @@ CHARGE_SCHEMA = vol.Schema(
     }
 )
 
-TEMPER_SCHEMA = vol.Schema(
-    {
-        vol.Required(CONF_INTERNAL_TEMP_SENSOR): TEMPERATURE_SENSOR,
-        vol.Required(CONF_TEMPER_TARGET_C): selector.SelectSelector(
-            selector.SelectSelectorConfig(
-                options=[
-                    selector.SelectOptionDict(value=str(t), label=f"{t} °C")
-                    for t in TEMPER_TARGETS_C
-                ],
-                mode=selector.SelectSelectorMode.LIST,
-            )
-        ),
-    }
+STORAGE_SCHEMA = vol.Schema(
+    {vol.Required(CONF_INTERNAL_TEMP_SENSOR): TEMPERATURE_SENSOR}
 )
 
 
@@ -298,11 +276,10 @@ def _check_unit(
 
 
 class ConsumerSubentryFlow(ConfigSubentryFlow):
-    """Add or edit one consumer (radiator, storage heater or water heater).
+    """Add or edit one consumer: a resistive load or a storage heater.
 
-    Step 1 (user / reconfigure) asks what every consumer has; step 2 asks
-    what only its purpose needs: Charge (room temperature veto) or Temper
-    (internal probe and target).
+    Step 1 (user / reconfigure) asks what every consumer has. Storage
+    heaters get a second step for their internal probe, which Temper needs.
     """
 
     def __init__(self) -> None:
@@ -344,6 +321,14 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 errors[CONF_POWER_SENSOR] = error
             elif any(sub.data.get(CONF_POWER_SENSOR) == meter for sub in others):
                 errors[CONF_POWER_SENSOR] = "power_sensor_in_use"
+
+        room = user_input.get(CONF_ROOM_TEMP_SENSOR)
+        if room:
+            error = _check_unit(
+                self.hass, room, (TEMPERATURE_UNIT,), "invalid_temperature_unit"
+            )
+            if error:
+                errors[CONF_ROOM_TEMP_SENSOR] = error
         return errors
 
     async def async_step_user(
@@ -371,15 +356,15 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                     CONF_KIND: user_input[CONF_KIND],
                     CONF_SWITCH: user_input[CONF_SWITCH],
                     CONF_NOMINAL_POWER_W: float(user_input[CONF_NOMINAL_POWER_W]),
-                    CONF_PURPOSE: user_input[CONF_PURPOSE],
                     CONF_CUTOFF_PCT: float(user_input[CONF_CUTOFF_PCT]),
+                    CONF_MAX_ROOM_TEMP_C: float(user_input[CONF_MAX_ROOM_TEMP_C]),
                 }
-                for key in (CONF_AREA, CONF_POWER_SENSOR):
+                for key in (CONF_AREA, CONF_POWER_SENSOR, CONF_ROOM_TEMP_SENSOR):
                     if user_input.get(key):
                         self._data[key] = user_input[key]
-                if self._data[CONF_PURPOSE] == PURPOSE_TEMPER:
-                    return await self.async_step_temper()
-                return await self.async_step_charge()
+                if self._data[CONF_KIND] == KIND_STORAGE_HEATER:
+                    return await self.async_step_storage()
+                return self._finish()
         return self.async_show_form(
             step_id=step_id,
             data_schema=self.add_suggested_values_to_schema(
@@ -388,35 +373,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             errors=errors,
         )
 
-    async def async_step_charge(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            sensor = user_input.get(CONF_ROOM_TEMP_SENSOR)
-            if sensor:
-                error = _check_unit(
-                    self.hass, sensor, (TEMPERATURE_UNIT,), "invalid_temperature_unit"
-                )
-                if error:
-                    errors[CONF_ROOM_TEMP_SENSOR] = error
-            if not errors:
-                self._data[CONF_MAX_ROOM_TEMP_C] = float(
-                    user_input[CONF_MAX_ROOM_TEMP_C]
-                )
-                if sensor:
-                    self._data[CONF_ROOM_TEMP_SENSOR] = sensor
-                return self._finish()
-        return self.async_show_form(
-            step_id="charge",
-            data_schema=self.add_suggested_values_to_schema(
-                CHARGE_SCHEMA, user_input or self._previous
-            ),
-            errors=errors,
-            description_placeholders={"name": self._data[CONF_NAME]},
-        )
-
-    async def async_step_temper(
+    async def async_step_storage(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         errors: dict[str, str] = {}
@@ -429,15 +386,12 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 errors[CONF_INTERNAL_TEMP_SENSOR] = error
             else:
                 self._data[CONF_INTERNAL_TEMP_SENSOR] = probe
-                self._data[CONF_TEMPER_TARGET_C] = int(user_input[CONF_TEMPER_TARGET_C])
                 return self._finish()
-        suggested = user_input or {
-            key: str(value) if key == CONF_TEMPER_TARGET_C else value
-            for key, value in self._previous.items()
-        }
         return self.async_show_form(
-            step_id="temper",
-            data_schema=self.add_suggested_values_to_schema(TEMPER_SCHEMA, suggested),
+            step_id="storage",
+            data_schema=self.add_suggested_values_to_schema(
+                STORAGE_SCHEMA, user_input or self._previous
+            ),
             errors=errors,
             description_placeholders={"name": self._data[CONF_NAME]},
         )
