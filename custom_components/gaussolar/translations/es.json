@@ -1,0 +1,6 @@
+{
+  "config": {
+    "step": { "user": { "title": "GausSolar", "description": "Configura GausSolar." } },
+    "abort": { "already_configured": "GausSolar ya está configurado." }
+  }
+}
