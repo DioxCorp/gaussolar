@@ -9,9 +9,10 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 | Tema | Decisión |
 |---|---|
 | Margen de arranque | Una carga arranca si `P_solar >= P_base + suma(P_activas) + 1,25 x P_nom(nueva)`. El margen del 25 % se aplica solo a la nueva carga. El factor (por defecto 1,25) es configurable: es el mismo valor para todas las cargas (por ejemplo, 1,0 para una relación 1 a 1). Un margen propio por carga podría añadirse más adelante. |
-| Prioridad estricta | Las cargas se recorren en orden de prioridad y no se salta ninguna: si la siguiente de la lista no cabe, no se enciende otra de más abajo. |
+| Prioridad estricta | Las cargas se recorren en orden de prioridad y no se salta ninguna: si la siguiente de la lista no cabe, no se enciende otra de más abajo. Cada carga tiene un número de prioridad distinto (no puede haber empates). |
+| Panel de prioridades | Habrá un panel visual en Home Assistant que muestre todas las cargas configuradas (radiadores, termo, aires acondicionados, con sus sondas y medidores) y permita reordenarlas de forma sencilla, por ejemplo arrastrando. La prioridad sale del orden de la lista, así que no puede haber empates. Se diseña en la fase de Home Assistant, después del motor. |
 | Excedente | Se usa únicamente la estimación del documento: producción solar menos consumo base fijo menos cargas gestionadas activas. Se ignoran los demás consumos de la casa; si la batería tiene que cubrirlos, se acepta. No se usa sensor de red. |
-| Espera para encender | La condición de arranque debe mantenerse **10 minutos seguidos** antes de encender la carga. |
+| Espera para encender | La condición de arranque debe mantenerse **10 minutos seguidos** antes de encender la carga. Las bajadas cortas se ignoran: si la producción baja del umbral o deja de estar disponible durante **1 minuto o menos** (configurable), la cuenta sigue; así no cuentan las nubes sueltas ni los fallos de comunicación. Si la bajada dura más, la cuenta vuelve a empezar desde cero. Nunca se enciende una carga mientras dura una bajada. Después de encender una carga, la siguiente necesita sus propios 10 minutos. |
 | Apagado por caída de producción | Rápido: **1 minuto** de margen antes de apagar, para no sobredescargar la batería y cuidar los relés. Orden LIFO (se apaga primero la última que entró). Condición: se apaga la última carga si `P_solar < P_base + suma(P_activas)` durante **1 minuto seguido**. Al apagar no se aplica el margen del 25 %, para que haya una banda de histéresis entre arrancar y apagar. |
 | Tiempo mínimo de encendido | No se define: la espera de 10 minutos antes de encender ya evita conmutaciones continuas. |
 | Cargador del coche (VE) | **Radiadores primero; el coche con lo que quede.** El cargador sigue gestionando su propio excedente. |
@@ -55,7 +56,8 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 | Umbral de batería baja | Número (%) | Sí | Por defecto 50 %. Solo se usa si hay sensor de batería. |
 | Cargas simultáneas con batería baja | Número entero | Sí | Por defecto 1. |
 | Hora de reinicio de ciclo | Hora | Sí | Por defecto 06:00. |
-| Factor de margen de arranque | Número | Sí | Por defecto 1,25. El mismo para todas las cargas. |
+| Tolerancia a bajadas antes de encender | Minutos | Sí | Por defecto 1. Una bajada de producción o de lectura de esta duración o menos no reinicia la espera de 10 minutos. |
+| Factor de margen de arranque | Número | Sí | Por defecto 1,25. El mismo para todas las cargas. Mínimo 1,0 (relación 1 a 1). |
 | Espera con producción no disponible | Minutos | Sí | Por defecto 5. Pasado este tiempo se apaga todo lo encendido a la vez. |
 
 ## Tipos de carga (qué se define en cada instancia)
