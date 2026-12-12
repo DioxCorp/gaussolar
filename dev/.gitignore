@@ -1,2 +1,2 @@
-dev/config/*
-!.gitkeep
+config/*
+!config/.gitkeep

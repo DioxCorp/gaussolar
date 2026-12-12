@@ -1,0 +1,267 @@
+# Simulated devices for the GausSolar TEST Home Assistant (docker-compose.yml).
+# NEVER load this package in a production Home Assistant.
+#
+# Every simulated device is driven by helpers you can move by hand:
+#   - sliders (input_number) for production, battery, room and probe values;
+#   - "fallo" toggles (input_boolean) that make a sensor unavailable;
+#   - "termostato cortado" toggles that drop a load to standby consumption.
+# Template entities expose them as real sensors/switches with the right
+# device_class and unit, so the GausSolar config flow can select them.
+#
+# Simulated installation:
+#   - 2 PV inverters: one reports W, the other kW (tests unit conversion).
+#   - battery state of charge (%), room temperature (°C).
+#   - radiator 1 and 2: accumulators with internal probe, 1600 W each.
+#   - radiator 3: simple radiator, no probe, 1000 W.
+#   - water heater: 2000 W, no probe.
+
+input_number:
+  sim_pv1_power:
+    name: "Sim · Inversor 1 (W)"
+    min: 0
+    max: 8000
+    step: 50
+    unit_of_measurement: W
+    mode: slider
+    icon: mdi:solar-power
+  sim_pv2_power:
+    name: "Sim · Inversor 2 (kW)"
+    min: 0
+    max: 8
+    step: 0.05
+    unit_of_measurement: kW
+    mode: slider
+    icon: mdi:solar-power
+  sim_battery_soc:
+    name: "Sim · Batería (%)"
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery
+  sim_room_temp:
+    name: "Sim · Temperatura ambiente"
+    min: 5
+    max: 35
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: slider
+    icon: mdi:home-thermometer
+  sim_radiator_1_internal_temp:
+    name: "Sim · Radiador 1 sonda interna"
+    min: 0
+    max: 140
+    step: 1
+    unit_of_measurement: "°C"
+    mode: slider
+    icon: mdi:thermometer
+  sim_radiator_2_internal_temp:
+    name: "Sim · Radiador 2 sonda interna"
+    min: 0
+    max: 140
+    step: 1
+    unit_of_measurement: "°C"
+    mode: slider
+    icon: mdi:thermometer
+
+input_boolean:
+  # Communication failures: ON = the sensor becomes unavailable.
+  sim_pv1_fail:
+    name: "Sim · Fallo inversor 1"
+    icon: mdi:lan-disconnect
+  sim_pv2_fail:
+    name: "Sim · Fallo inversor 2"
+    icon: mdi:lan-disconnect
+  sim_battery_fail:
+    name: "Sim · Fallo batería"
+    icon: mdi:lan-disconnect
+  sim_radiator_1_meter_fail:
+    name: "Sim · Fallo medidor radiador 1"
+    icon: mdi:lan-disconnect
+  sim_radiator_2_meter_fail:
+    name: "Sim · Fallo medidor radiador 2"
+    icon: mdi:lan-disconnect
+  sim_radiator_3_meter_fail:
+    name: "Sim · Fallo medidor radiador 3"
+    icon: mdi:lan-disconnect
+  sim_water_heater_meter_fail:
+    name: "Sim · Fallo medidor termo"
+    icon: mdi:lan-disconnect
+  sim_radiator_1_probe_fail:
+    name: "Sim · Fallo sonda radiador 1"
+    icon: mdi:lan-disconnect
+  sim_radiator_2_probe_fail:
+    name: "Sim · Fallo sonda radiador 2"
+    icon: mdi:lan-disconnect
+  # Own thermostat has cut: ON = the load is on but only draws standby power.
+  sim_radiator_1_thermostat_cut:
+    name: "Sim · Radiador 1 termostato cortado"
+    icon: mdi:thermostat-off
+  sim_radiator_2_thermostat_cut:
+    name: "Sim · Radiador 2 termostato cortado"
+    icon: mdi:thermostat-off
+  sim_radiator_3_thermostat_cut:
+    name: "Sim · Radiador 3 termostato cortado"
+    icon: mdi:thermostat-off
+  sim_water_heater_thermostat_cut:
+    name: "Sim · Termo termostato cortado"
+    icon: mdi:thermostat-off
+  # Relay states behind the simulated switches (use the switches, not these).
+  sim_radiator_1_relay:
+    name: "Sim · (interno) relé radiador 1"
+  sim_radiator_2_relay:
+    name: "Sim · (interno) relé radiador 2"
+  sim_radiator_3_relay:
+    name: "Sim · (interno) relé radiador 3"
+  sim_water_heater_relay:
+    name: "Sim · (interno) relé termo"
+
+template:
+  - sensor:
+      - name: "Sim producción inversor 1"
+        unique_id: gaussolar_sim_pv1_power
+        default_entity_id: sensor.sim_pv1_power
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: W
+        state: "{{ states('input_number.sim_pv1_power') | float(0) }}"
+        availability: "{{ is_state('input_boolean.sim_pv1_fail', 'off') }}"
+      - name: "Sim producción inversor 2"
+        unique_id: gaussolar_sim_pv2_power
+        default_entity_id: sensor.sim_pv2_power
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: kW
+        state: "{{ states('input_number.sim_pv2_power') | float(0) }}"
+        availability: "{{ is_state('input_boolean.sim_pv2_fail', 'off') }}"
+      - name: "Sim batería"
+        unique_id: gaussolar_sim_battery_soc
+        default_entity_id: sensor.sim_battery_soc
+        device_class: battery
+        state_class: measurement
+        unit_of_measurement: "%"
+        state: "{{ states('input_number.sim_battery_soc') | float(0) }}"
+        availability: "{{ is_state('input_boolean.sim_battery_fail', 'off') }}"
+      - name: "Sim temperatura ambiente"
+        unique_id: gaussolar_sim_room_temp
+        default_entity_id: sensor.sim_room_temp
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°C"
+        state: "{{ states('input_number.sim_room_temp') | float(0) }}"
+
+      # Load power meters: nominal power while the relay is ON, standby
+      # (8 W) if its own thermostat has cut, 0 W while OFF.
+      - name: "Sim consumo radiador 1"
+        unique_id: gaussolar_sim_radiator_1_power
+        default_entity_id: sensor.sim_radiator_1_power
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: W
+        state: >
+          {% if is_state('input_boolean.sim_radiator_1_relay', 'off') %}0
+          {% elif is_state('input_boolean.sim_radiator_1_thermostat_cut', 'on') %}8
+          {% else %}1600{% endif %}
+        availability: "{{ is_state('input_boolean.sim_radiator_1_meter_fail', 'off') }}"
+      - name: "Sim consumo radiador 2"
+        unique_id: gaussolar_sim_radiator_2_power
+        default_entity_id: sensor.sim_radiator_2_power
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: W
+        state: >
+          {% if is_state('input_boolean.sim_radiator_2_relay', 'off') %}0
+          {% elif is_state('input_boolean.sim_radiator_2_thermostat_cut', 'on') %}8
+          {% else %}1600{% endif %}
+        availability: "{{ is_state('input_boolean.sim_radiator_2_meter_fail', 'off') }}"
+      - name: "Sim consumo radiador 3"
+        unique_id: gaussolar_sim_radiator_3_power
+        default_entity_id: sensor.sim_radiator_3_power
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: W
+        state: >
+          {% if is_state('input_boolean.sim_radiator_3_relay', 'off') %}0
+          {% elif is_state('input_boolean.sim_radiator_3_thermostat_cut', 'on') %}8
+          {% else %}1000{% endif %}
+        availability: "{{ is_state('input_boolean.sim_radiator_3_meter_fail', 'off') }}"
+      - name: "Sim consumo termo"
+        unique_id: gaussolar_sim_water_heater_power
+        default_entity_id: sensor.sim_water_heater_power
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: W
+        state: >
+          {% if is_state('input_boolean.sim_water_heater_relay', 'off') %}0
+          {% elif is_state('input_boolean.sim_water_heater_thermostat_cut', 'on') %}8
+          {% else %}2000{% endif %}
+        availability: "{{ is_state('input_boolean.sim_water_heater_meter_fail', 'off') }}"
+
+      # Internal probes of the accumulators.
+      - name: "Sim sonda interna radiador 1"
+        unique_id: gaussolar_sim_radiator_1_internal_temp
+        default_entity_id: sensor.sim_radiator_1_internal_temp
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°C"
+        state: "{{ states('input_number.sim_radiator_1_internal_temp') | float(0) }}"
+        availability: "{{ is_state('input_boolean.sim_radiator_1_probe_fail', 'off') }}"
+      - name: "Sim sonda interna radiador 2"
+        unique_id: gaussolar_sim_radiator_2_internal_temp
+        default_entity_id: sensor.sim_radiator_2_internal_temp
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°C"
+        state: "{{ states('input_number.sim_radiator_2_internal_temp') | float(0) }}"
+        availability: "{{ is_state('input_boolean.sim_radiator_2_probe_fail', 'off') }}"
+
+  - switch:
+      - name: "Sim relé radiador 1"
+        unique_id: gaussolar_sim_radiator_1_switch
+        default_entity_id: switch.sim_radiator_1
+        state: "{{ is_state('input_boolean.sim_radiator_1_relay', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.sim_radiator_1_relay
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.sim_radiator_1_relay
+      - name: "Sim relé radiador 2"
+        unique_id: gaussolar_sim_radiator_2_switch
+        default_entity_id: switch.sim_radiator_2
+        state: "{{ is_state('input_boolean.sim_radiator_2_relay', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.sim_radiator_2_relay
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.sim_radiator_2_relay
+      - name: "Sim relé radiador 3"
+        unique_id: gaussolar_sim_radiator_3_switch
+        default_entity_id: switch.sim_radiator_3
+        state: "{{ is_state('input_boolean.sim_radiator_3_relay', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.sim_radiator_3_relay
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.sim_radiator_3_relay
+      - name: "Sim relé termo"
+        unique_id: gaussolar_sim_water_heater_switch
+        default_entity_id: switch.sim_water_heater
+        state: "{{ is_state('input_boolean.sim_water_heater_relay', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.sim_water_heater_relay
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.sim_water_heater_relay
