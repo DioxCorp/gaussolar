@@ -10,13 +10,14 @@ so tests can simulate time and the HA glue decides when to evaluate.
 Implemented so far: data model, the start rule (margin, 10-minute hold that
 tolerates short dips, strict priority, P_nom reservation) and shutdown
 (staggered LIFO on low production, everything off after a long loss of the
-production reading).
+production reading), the 1/10 cutoff, the Templar target and loads with an
+invalid reading (NO_READING).
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from enum import Enum
@@ -29,6 +30,12 @@ DEFAULT_PRODUCTION_UNAVAILABLE_TIMEOUT = timedelta(minutes=5)
 DEFAULT_BATTERY_LOW_THRESHOLD_PCT = 50.0
 DEFAULT_LOW_BATTERY_MAX_LOADS = 1
 DEFAULT_CYCLE_RESET_TIME = time(6, 0)
+DEFAULT_CUTOFF_GRACE = timedelta(minutes=1)
+DEFAULT_CUTOFF_HOLD = timedelta(minutes=1)
+DEFAULT_CUTOFF_RATIO = 0.10
+DEFAULT_LOAD_READING_TOLERANCE = timedelta(minutes=1)
+# Internal probe readings above this are invalid (never read as "cold").
+INTERNAL_PROBE_MAX_VALID_C = 125.0
 
 _UNIT_FACTORS = {"W": 1.0, "kW": 1000.0}
 
@@ -76,6 +83,14 @@ def total_production_w(readings: Sequence[PowerReading]) -> float | None:
     return total
 
 
+@dataclass(frozen=True)
+class LoadReading:
+    """Current readings of one load. None = unavailable or not configured."""
+
+    power_w: float | None = None
+    internal_temp_c: float | None = None
+
+
 # --------------------------------------------------------------------------
 # Configuration
 # --------------------------------------------------------------------------
@@ -96,6 +111,9 @@ class GlobalConfig:
     battery_low_threshold_pct: float = DEFAULT_BATTERY_LOW_THRESHOLD_PCT
     low_battery_max_loads: int = DEFAULT_LOW_BATTERY_MAX_LOADS
     cycle_reset_time: time = DEFAULT_CYCLE_RESET_TIME
+    cutoff_grace: timedelta = DEFAULT_CUTOFF_GRACE
+    cutoff_hold: timedelta = DEFAULT_CUTOFF_HOLD
+    load_reading_tolerance: timedelta = DEFAULT_LOAD_READING_TOLERANCE
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.base_load_w) or self.base_load_w < 0:
@@ -107,6 +125,9 @@ class GlobalConfig:
             "start_dip_tolerance",
             "stop_delay",
             "production_unavailable_timeout",
+            "cutoff_grace",
+            "cutoff_hold",
+            "load_reading_tolerance",
         ):
             if getattr(self, name) < timedelta(0):
                 raise ValueError(f"{name} must not be negative")
@@ -116,19 +137,61 @@ class GlobalConfig:
             raise ValueError("low_battery_max_loads must be >= 1")
 
 
+class Purpose(Enum):
+    """Why a load is switched on (exclusive, chosen per load)."""
+
+    CHARGE = "charge"  # until its own thermostat cuts (1/10 rule)
+    TEMPER = "temper"  # until the internal probe reaches temper_target_c
+
+
 @dataclass(frozen=True)
 class LoadConfig:
-    """One managed load. Lower ``priority`` number starts first."""
+    """One managed load ("consumidor"). Lower ``priority`` number starts first.
+
+    ``has_power_meter``: a power sensor of its own is configured; enables the
+    1/10 rule. Templar needs an internal probe and a target temperature.
+    """
 
     load_id: str
     nominal_power_w: float
     priority: int
+    purpose: Purpose = Purpose.CHARGE
+    has_power_meter: bool = False
+    cutoff_ratio: float = DEFAULT_CUTOFF_RATIO
+    temper_target_c: float | None = None
 
     def __post_init__(self) -> None:
         if not self.load_id:
             raise ValueError("load_id must not be empty")
         if not math.isfinite(self.nominal_power_w) or self.nominal_power_w <= 0:
             raise ValueError("nominal_power_w must be > 0")
+        if not 0 < self.cutoff_ratio < 1:
+            raise ValueError("cutoff_ratio must be between 0 and 1")
+        if self.purpose is Purpose.TEMPER:
+            target = self.temper_target_c
+            if target is None or not 0 < target <= INTERNAL_PROBE_MAX_VALID_C:
+                raise ValueError(
+                    "temper_target_c must be > 0 and "
+                    f"<= {INTERNAL_PROBE_MAX_VALID_C} for Templar"
+                )
+        elif self.temper_target_c is not None:
+            raise ValueError("temper_target_c is only for Templar")
+
+    def reading_is_valid(self, reading: LoadReading | None) -> bool:
+        """True if every reading this load needs is usable."""
+        if self.has_power_meter:
+            power = None if reading is None else reading.power_w
+            if power is None or not math.isfinite(power):
+                return False
+        if self.purpose is Purpose.TEMPER:
+            temp = None if reading is None else reading.internal_temp_c
+            if (
+                temp is None
+                or not math.isfinite(temp)
+                or temp > INTERNAL_PROBE_MAX_VALID_C
+            ):
+                return False
+        return True
 
 
 # --------------------------------------------------------------------------
@@ -142,14 +205,13 @@ class Action(Enum):
 
 
 class LoadState(Enum):
-    """What a load is doing, for the UI.
+    """What a load is doing, for the UI. FORCED and OFF arrive with the modes."""
 
-    Only CHARGING and WAITING exist so far; DISCHARGED (finished until the
-    cycle reset), FORCED and OFF arrive with the 1/10 rule and the modes.
-    """
-
-    CHARGING = "charging"  # ON, using surplus
-    WAITING = "waiting"  # wants to charge, OFF until there is surplus
+    CHARGING = "charging"  # Carga, ON with surplus
+    TEMPERING = "tempering"  # Templar, ON with surplus
+    WAITING = "waiting"  # wants to run, OFF until there is surplus
+    DISCHARGED = "discharged"  # finished until the cycle reset
+    NO_READING = "no_reading"  # a sensor it needs is invalid; skipped
 
 
 @dataclass(frozen=True)
@@ -196,6 +258,15 @@ class Engine:
         self._by_id = {load.load_id: load for load in self._loads}
         # Loads ON, in the order they were started (LIFO shutdown).
         self._on: list[str] = []
+        self._on_since: dict[str, datetime] = {}
+        # 1/10 rule: loads past their grace period, and since when below 1/10.
+        self._past_grace: set[str] = set()
+        self._below_since: dict[str, datetime] = {}
+        # Invalid readings: since when, and loads already marked NO_READING.
+        self._invalid_since: dict[str, datetime] = {}
+        self._no_reading: set[str] = set()
+        # Finished until the cycle reset.
+        self._discharged: set[str] = set()
         # Start-condition timer for the current candidate.
         self._candidate_id: str | None = None
         self._condition_since: datetime | None = None
@@ -220,38 +291,75 @@ class Engine:
 
     def load_state(self, load_id: str) -> LoadState:
         """State of one load. A load switched off for lack of surplus is WAITING."""
-        if load_id not in self._by_id:
-            raise KeyError(load_id)
-        return LoadState.CHARGING if load_id in self._on else LoadState.WAITING
+        load = self._by_id[load_id]
+        if load_id in self._no_reading:
+            return LoadState.NO_READING
+        if load_id in self._discharged:
+            return LoadState.DISCHARGED
+        if load_id in self._on:
+            if load.purpose is Purpose.TEMPER:
+                return LoadState.TEMPERING
+            return LoadState.CHARGING
+        return LoadState.WAITING
 
     def next_candidate(self) -> LoadConfig | None:
-        """Highest-priority load that is OFF. Strict: never skips ahead."""
+        """Highest-priority load waiting to start. Strict: never skips ahead.
+
+        Loads that are DISCHARGED or NO_READING are not waiting, so they are
+        passed over; a load that just doesn't fit is never passed over.
+        """
         for load in self._loads:
-            if load.load_id not in self._on:
+            if self.load_state(load.load_id) is LoadState.WAITING:
                 return load
         return None
 
     def next_check_at(self) -> datetime | None:
         """Earliest moment a pending timer expires, so the glue can re-evaluate."""
+        config = self._config
         deadlines = []
         if self._condition_since is not None:
-            deadlines.append(self._condition_since + self._config.start_delay)
+            deadlines.append(self._condition_since + config.start_delay)
         if self._shortfall_since is not None:
-            deadlines.append(self._shortfall_since + self._config.stop_delay)
+            deadlines.append(self._shortfall_since + config.stop_delay)
         if self._unavailable_since is not None and self._on:
             deadlines.append(
-                self._unavailable_since + self._config.production_unavailable_timeout
+                self._unavailable_since + config.production_unavailable_timeout
             )
+        for load_id, since in self._invalid_since.items():
+            if load_id not in self._no_reading:
+                deadlines.append(since + config.load_reading_tolerance)
+        for load_id in self._on:
+            if not self._by_id[load_id].has_power_meter:
+                continue
+            if load_id in self._below_since:
+                deadlines.append(self._below_since[load_id] + config.cutoff_hold)
+            elif load_id not in self._past_grace:
+                deadlines.append(self._on_since[load_id] + config.cutoff_grace)
         return min(deadlines, default=None)
 
     # -- decisions -----------------------------------------------------------
 
-    def evaluate(self, now: datetime, production_w: float | None) -> list[Command]:
-        """Decide what to do with the current production (W, None = unavailable).
+    def evaluate(
+        self,
+        now: datetime,
+        production_w: float | None,
+        readings: Mapping[str, LoadReading] | None = None,
+    ) -> list[Command]:
+        """Decide what to do now.
 
-        Shutdown is checked first; a load is never started in the same call
-        that switches one off, nor while production is short or unavailable.
+        ``production_w``: total production in W, None = unavailable.
+        ``readings``: current readings of each load, by load id. A load that
+        needs a reading and has none here counts as invalid.
+
+        Per-load checks (invalid readings, Templar target, 1/10 rule) come
+        first; then shutdown for low or missing production; then the start
+        rule. A load is never started in a call that switches one off.
         """
+        readings = readings or {}
+        commands = self._check_loads(now, readings)
+        if commands:
+            return commands
+
         if production_w is None:
             self._shortfall_since = None
             if self._unavailable_since is None:
@@ -262,7 +370,7 @@ class Engine:
                 >= self._config.production_unavailable_timeout
             ):
                 return self._turn_off_all()
-            return self._evaluate_start(now, None)
+            return self._evaluate_start(now, None, readings)
 
         self._unavailable_since = None
 
@@ -276,15 +384,72 @@ class Engine:
             return []
 
         self._shortfall_since = None
-        return self._evaluate_start(now, production_w)
+        return self._evaluate_start(now, production_w, readings)
 
-    def _evaluate_start(self, now: datetime, production_w: float | None) -> list[Command]:
+    def _check_loads(
+        self, now: datetime, readings: Mapping[str, LoadReading]
+    ) -> list[Command]:
+        """Invalid readings, Templar target and 1/10 rule, load by load."""
+        config = self._config
+        commands = []
+        for load in self._loads:
+            load_id = load.load_id
+            if load_id in self._discharged:
+                continue
+            reading = readings.get(load_id)
+
+            # Invalid reading: tolerated for a while, then NO_READING.
+            if not load.reading_is_valid(reading):
+                since = self._invalid_since.setdefault(load_id, now)
+                if (
+                    load_id not in self._no_reading
+                    and now - since >= config.load_reading_tolerance
+                ):
+                    self._no_reading.add(load_id)
+                    if load_id in self._on:
+                        commands.append(self._turn_off(load_id))
+                continue
+            self._invalid_since.pop(load_id, None)
+            self._no_reading.discard(load_id)
+
+            # Templar: target reached -> DISCHARGED (also if not even started).
+            if (
+                load.purpose is Purpose.TEMPER
+                and reading.internal_temp_c >= load.temper_target_c
+            ):
+                if load_id in self._on:
+                    commands.append(self._turn_off(load_id))
+                self._discharged.add(load_id)
+                continue
+
+            # 1/10 rule: after the grace period, below cutoff for cutoff_hold.
+            if load_id not in self._on or not load.has_power_meter:
+                continue
+            if now - self._on_since[load_id] < config.cutoff_grace:
+                continue
+            self._past_grace.add(load_id)
+            if reading.power_w < load.cutoff_ratio * load.nominal_power_w:
+                below_since = self._below_since.setdefault(load_id, now)
+                if now - below_since >= config.cutoff_hold:
+                    commands.append(self._turn_off(load_id))
+                    self._discharged.add(load_id)
+            else:
+                self._below_since.pop(load_id, None)
+        return commands
+
+    def _evaluate_start(
+        self,
+        now: datetime,
+        production_w: float | None,
+        readings: Mapping[str, LoadReading],
+    ) -> list[Command]:
         """Start rule.
 
         The start condition must hold for ``start_delay``. A dip (production
         below the threshold or unavailable) shorter than or equal to
         ``start_dip_tolerance`` is ignored: the count keeps running. A longer
-        dip restarts the count. A load never starts while in a dip.
+        dip restarts the count. A load never starts while in a dip, nor while
+        one of its own readings is invalid.
         """
         candidate = self.next_candidate()
         if candidate is None:
@@ -320,23 +485,35 @@ class Engine:
 
         if now - self._condition_since < self._config.start_delay:
             return []
+        if not candidate.reading_is_valid(readings.get(candidate.load_id)):
+            return []
 
-        self._on.append(candidate.load_id)
         self._reset_start_timer()
-        return [Command(candidate.load_id, Action.TURN_ON)]
+        return [self._turn_on(candidate.load_id, now)]
+
+    # -- bookkeeping ---------------------------------------------------------
+
+    def _turn_on(self, load_id: str, now: datetime) -> Command:
+        self._on.append(load_id)
+        self._on_since[load_id] = now
+        return Command(load_id, Action.TURN_ON)
+
+    def _turn_off(self, load_id: str) -> Command:
+        self._on.remove(load_id)
+        self._on_since.pop(load_id, None)
+        self._past_grace.discard(load_id)
+        self._below_since.pop(load_id, None)
+        return Command(load_id, Action.TURN_OFF)
 
     def _turn_off_last(self) -> Command:
         """LIFO: the last load started goes back to WAITING."""
-        load_id = self._on.pop()
+        command = self._turn_off(self._on[-1])
         self._reset_start_timer()
-        return Command(load_id, Action.TURN_OFF)
+        return command
 
     def _turn_off_all(self) -> list[Command]:
         """Every load ON goes back to WAITING, last started first."""
-        commands = [
-            Command(load_id, Action.TURN_OFF) for load_id in reversed(self._on)
-        ]
-        self._on.clear()
+        commands = [self._turn_off(load_id) for load_id in list(reversed(self._on))]
         self._shortfall_since = None
         self._reset_start_timer()
         return commands
