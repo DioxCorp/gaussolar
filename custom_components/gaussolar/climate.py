@@ -57,7 +57,7 @@ class ConsumerThermostat(ConsumerEntity, ClimateEntity):
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
     )
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_target_temperature_step = 0.5
     _attr_min_temp = MIN_TARGET_C
     _attr_max_temp = MAX_TARGET_C
@@ -78,12 +78,19 @@ class ConsumerThermostat(ConsumerEntity, ClimateEntity):
         return HVACAction.IDLE
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         return self.manager.temperature(self.consumer.room_probe)
 
     @property
-    def target_temperature(self) -> float:
+    def native_target_temperature(self) -> float:
         return self.manager.target_of(self.consumer)
+
+    # Home Assistant before 2026.12 (only the test package still ships one)
+    # has no native_* names yet.
+    if not hasattr(ClimateEntity, "native_current_temperature"):
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
