@@ -50,6 +50,10 @@ const TEXT = {
     internal: "int.",
     forced_mode: "modo Forzado",
     off_mode: "modo Apagado",
+    purpose: "Finalidad",
+    charge: "Carga (hasta que corte su termostato)",
+    temper: "Templar",
+    purposeError: "No se pudo cambiar la finalidad",
     states: {
       charging: "Cargando",
       tempering: "Templando",
@@ -107,6 +111,10 @@ const TEXT = {
     internal: "int.",
     forced_mode: "Forced mode",
     off_mode: "Off mode",
+    purpose: "Purpose",
+    charge: "Charge (until its thermostat cuts)",
+    temper: "Temper",
+    purposeError: "Could not change the purpose",
     states: {
       charging: "Charging",
       tempering: "Tempering",
@@ -178,6 +186,7 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .who { flex: 1 1 200px; min-width: 0; }
 .who .name { font-size: 16px; font-weight: 500; }
 .who .detail { font-size: 13px; color: var(--gs-muted); margin-top: 2px; }
+.who select.purpose { margin-top: 6px; max-width: 100%; height: 32px; border-radius: 8px; padding: 0 8px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 13px; }
 .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .power { font-size: 14px; font-weight: 500; width: 72px; text-align: right; }
 .arrows { display: flex; gap: 2px; }
@@ -313,8 +322,9 @@ class GausSolarPanel extends HTMLElement {
       (data) => {
         this._data = data;
         this._notLoaded = false;
-        // Never redraw in the middle of a drag: it would cancel it.
-        if (this._dragId) this._pending = true;
+        // Never redraw in the middle of a drag or while a select is open:
+        // it would cancel it.
+        if (this._dragId || this._picking) this._pending = true;
         else this._render();
       },
       { type: "gaussolar/subscribe" }
@@ -474,7 +484,7 @@ class GausSolarPanel extends HTMLElement {
       this._historyError = err && err.message ? err.message : String(err);
     }
     this._historyAt = Date.now();
-    if (!this._dragId) this._render();
+    if (!this._dragId && !this._picking) this._render();
   }
 
   _historyCard(t, ids) {
@@ -487,7 +497,7 @@ class GausSolarPanel extends HTMLElement {
     }
     if (!this._historyTimer) {
       this._historyTimer = setInterval(() => {
-        if (this.isConnected && (!this._historyDay || this._historyDay === "last24") && !this._dragId) this._render();
+        if (this.isConnected && (!this._historyDay || this._historyDay === "last24") && !this._dragId && !this._picking) this._render();
       }, 120000);
     }
     const lang = (this._hass && this._hass.language) || "en";
@@ -558,7 +568,7 @@ class GausSolarPanel extends HTMLElement {
     } catch (err) {
       this._days = [];
     }
-    if (!this._dragId) this._render();
+    if (!this._dragId && !this._picking) this._render();
   }
 
   _logCard(t) {
@@ -604,6 +614,42 @@ class GausSolarPanel extends HTMLElement {
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
+  _purposeSelect(c, t) {
+    // Charge, or Templar with a range of the internal probe ("60-90").
+    const select = el("select", { class: "purpose", draggable: "false", "aria-label": t.purpose + " " + c.name });
+    select.append(el("option", { value: "" }, t.charge));
+    for (const range of (this._data && this._data.temper_ranges) || []) {
+      select.append(el("option", { value: range }, t.temper + " " + range.replace("-", "–") + " °C"));
+    }
+    select.value = c.temper_range || "";
+    const done = () => {
+      this._picking = false;
+      if (this._pending) {
+        this._pending = false;
+        this._render();
+      }
+    };
+    select.addEventListener("focus", () => (this._picking = true));
+    select.addEventListener("blur", done);
+    select.addEventListener("dragstart", (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+    select.addEventListener("change", async () => {
+      try {
+        await this._hass.connection.sendMessagePromise({
+          type: "gaussolar/set_purpose",
+          consumer_id: c.id,
+          temper_range: select.value || null,
+        });
+        this._error = null;
+      } catch (err) {
+        this._error = t.purposeError + (err && err.message ? ": " + err.message : "");
+        this._pending = true;
+      }
+      select.blur();
+      done();
+    });
+    return select;
+  }
+
   _row(c, index, count, t) {
     const parts = [t[c.kind] || c.kind];
     if (c.area) parts.push(c.area);
@@ -623,7 +669,7 @@ class GausSolarPanel extends HTMLElement {
       { class: "card", draggable: "true", "data-id": c.id },
       el("span", { class: "handle", html: ICON_DRAG }),
       el("div", { class: "pos" }, String(index + 1)),
-      el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail" }, parts.join(" · "))),
+      el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail" }, parts.join(" · ")), c.can_temper ? this._purposeSelect(c, t) : null),
       el("div", { class: "meta" }, chip(c.state, t), el("div", { class: "power" }, watts(c.power_w))),
       el(
         "div",

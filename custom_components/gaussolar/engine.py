@@ -13,6 +13,8 @@ tolerates short dips, strict priority, P_nom reservation) and shutdown
 production reading), the 1/10 cutoff, the Templar target and loads with an
 invalid reading (NO_READING), the daily cycle reset and the low-battery
 limit on simultaneous loads, and the manual modes (Automatic, Forced, Off).
+Forced + Templar is a thermostat on the internal probe: heat up to the top
+of the range, rest until it falls below the bottom, again and again.
 
 Times are naive local datetimes (the HA glue passes local time), so the
 cycle reset happens at the configured wall-clock time.
@@ -150,12 +152,23 @@ class Purpose(Enum):
     TEMPER = "temper"  # until the internal probe reaches temper_target_c
 
 
+class ForcedTemperPhase(Enum):
+    """Where a load in Forced + Templar is in its heat/rest cycle."""
+
+    FRESH = "fresh"  # just forced: heats if below the top of the range
+    HEATING = "heating"  # ON until the internal probe reaches the top
+    RESTING = "resting"  # OFF until the internal probe falls below the bottom
+
+
 @dataclass(frozen=True)
 class LoadConfig:
     """One managed load ("consumidor"). Lower ``priority`` number starts first.
 
     ``has_power_meter``: a power sensor of its own is configured; enables the
-    1/10 rule. Templar needs an internal probe and a target temperature.
+    1/10 rule. Templar needs an internal probe and a target temperature
+    (the top of its range). ``temper_min_c`` is the bottom of the range: only
+    Forced + Templar uses it, to heat again once the probe falls below it
+    (None: heat again as soon as it is below the target).
     """
 
     load_id: str
@@ -165,6 +178,7 @@ class LoadConfig:
     has_power_meter: bool = False
     cutoff_ratio: float = DEFAULT_CUTOFF_RATIO
     temper_target_c: float | None = None
+    temper_min_c: float | None = None
 
     def __post_init__(self) -> None:
         if not self.load_id:
@@ -180,8 +194,19 @@ class LoadConfig:
                     "temper_target_c must be > 0 and "
                     f"<= {INTERNAL_PROBE_MAX_VALID_C} for Templar"
                 )
-        elif self.temper_target_c is not None:
-            raise ValueError("temper_target_c is only for Templar")
+            low = self.temper_min_c
+            if low is not None and not 0 <= low < target:
+                raise ValueError("temper_min_c must be >= 0 and below temper_target_c")
+        elif self.temper_target_c is not None or self.temper_min_c is not None:
+            raise ValueError("temper_target_c and temper_min_c are only for Templar")
+
+    @property
+    def temper_restart_c(self) -> float:
+        """Forced + Templar heats again below this temperature."""
+        if self.temper_min_c is not None:
+            return self.temper_min_c
+        assert self.temper_target_c is not None
+        return self.temper_target_c
 
     def reading_is_valid(self, reading: LoadReading | None) -> bool:
         """True if every reading this load needs is usable."""
@@ -277,6 +302,8 @@ class Engine:
         # Manual modes; a load not listed is AUTO. FORCED loads are ON
         # (outside self._on: no automatic rule switches them off).
         self._modes: dict[str, Mode] = {}
+        # Forced loads in Templar: their heat/rest phase. Only HEATING is ON.
+        self._forced_temper: dict[str, ForcedTemperPhase] = {}
         self._on_since: dict[str, datetime] = {}
         # 1/10 rule: loads past their grace period, and since when below 1/10.
         self._past_grace: set[str] = set()
@@ -319,8 +346,23 @@ class Engine:
 
     @property
     def relays_on(self) -> frozenset[str]:
-        """Every load whose relay must be ON: Forced plus Automatic ON."""
-        return frozenset(self._on) | frozenset(self.forced_load_ids)
+        """Every load whose relay must be ON: Forced plus Automatic ON.
+
+        A Forced + Templar load is ON only while heating: resting, just
+        forced or without a valid probe it is OFF and frees its slot.
+        """
+        forced = {
+            load_id
+            for load_id in self.forced_load_ids
+            if self._forced_temper.get(load_id, ForcedTemperPhase.HEATING)
+            is ForcedTemperPhase.HEATING
+            and load_id not in self._no_reading
+        }
+        return frozenset(self._on) | forced
+
+    def forced_temper_phase(self, load_id: str) -> ForcedTemperPhase | None:
+        """Heat/rest phase of a Forced + Templar load (None otherwise)."""
+        return self._forced_temper.get(load_id)
 
     @property
     def committed_power_w(self) -> float:
@@ -342,6 +384,11 @@ class Engine:
         load = self._by_id[load_id]
         mode = self._modes.get(load_id, Mode.AUTO)
         if mode is Mode.FORCED:
+            phase = self._forced_temper.get(load_id)
+            if phase is not None and load_id in self._no_reading:
+                return LoadState.NO_READING
+            if phase is ForcedTemperPhase.RESTING:
+                return LoadState.DISCHARGED
             return LoadState.FORCED
         if mode is Mode.OFF:
             return LoadState.OFF
@@ -390,7 +437,9 @@ class Engine:
                 deadlines.append(self._on_since[load_id] + config.cutoff_grace)
         if self._battery_shed_since is not None:
             deadlines.append(self._battery_shed_since + config.stop_delay)
-        if self._next_reset is not None and (self._discharged or self._modes):
+        if self._next_reset is not None and (
+            self._discharged or set(self._modes) - set(self._forced_temper)
+        ):
             deadlines.append(self._next_reset)
         return min(deadlines, default=None)
 
@@ -486,12 +535,18 @@ class Engine:
         for load_id, mode in modes.items():
             if load_id in self._by_id and load_id not in self._on:
                 self._set_mode_quietly(load_id, mode)
+                if load_id in self._forced_temper:
+                    # Not known whether it was heating: it rests until the
+                    # probe is below the bottom of its range.
+                    self._forced_temper[load_id] = ForcedTemperPhase.RESTING
 
     def set_mode(self, load_id: str, mode: Mode) -> list[Command]:
         """Change the manual mode of one load; returns the relay command, if any.
 
         Forced: ON at once and until changed, whatever the surplus, battery,
-        readings or its own thermostat; it takes a slot. Off: OFF at once.
+        readings or its own thermostat; it takes a slot. Forced + Templar:
+        the next evaluation switches it ON if the probe is below the top of
+        the range (see :meth:`_check_forced_temper`). Off: OFF at once.
         Back to Automatic: the load is switched off (if it was ON) and
         starts again from WAITING with the normal rules.
         """
@@ -503,9 +558,12 @@ class Engine:
             self._turn_off(load_id)  # bookkeeping only; the relay is handled below
             self._reset_start_timer()
         self._set_mode_quietly(load_id, mode)
-        if mode is Mode.FORCED:
-            return [] if was_on else [Command(load_id, Action.TURN_ON)]
-        return [Command(load_id, Action.TURN_OFF)] if was_on else []
+        now_on = load_id in self.relays_on
+        if now_on and not was_on:
+            return [Command(load_id, Action.TURN_ON)]
+        if was_on and not now_on:
+            return [Command(load_id, Action.TURN_OFF)]
+        return []
 
     def switched_from_outside(self, load_id: str, on: bool) -> None:
         """Someone else switched the relay (a button on the relay, its app,
@@ -522,12 +580,57 @@ class Engine:
             self._turn_off(load_id)  # bookkeeping only
             self._reset_start_timer()
         self._set_mode_quietly(load_id, Mode.FORCED if on else Mode.AUTO)
+        if on and load_id in self._forced_temper:
+            # Switched ON by hand: heats up to the top of the range.
+            self._forced_temper[load_id] = ForcedTemperPhase.HEATING
+
+    def set_purpose(
+        self,
+        load_id: str,
+        purpose: Purpose,
+        target_c: float | None = None,
+        min_c: float | None = None,
+    ) -> list[Command]:
+        """Change Charge/Templar (and the Templar range) of one load.
+
+        The load gets a fresh start: no longer DISCHARGED or NO_READING, so
+        it is checked again against its new goal. A load ON in Automatic
+        stays ON. A Forced load starts its new Forced cycle.
+        """
+        old = self._by_id[load_id]
+        new = replace(
+            old,
+            purpose=purpose,
+            temper_target_c=target_c if purpose is Purpose.TEMPER else None,
+            temper_min_c=min_c if purpose is Purpose.TEMPER else None,
+        )
+        if new == old:
+            return []
+        was_on = load_id in self.relays_on
+        self._loads = [new if load.load_id == load_id else load for load in self._loads]
+        self._by_id[load_id] = new
+        self._discharged.discard(load_id)
+        self._no_reading.discard(load_id)
+        self._invalid_since.pop(load_id, None)
+        self._below_since.pop(load_id, None)
+        if self._modes.get(load_id) is Mode.FORCED:
+            self._set_mode_quietly(load_id, Mode.FORCED)
+        now_on = load_id in self.relays_on
+        if now_on and not was_on:
+            return [Command(load_id, Action.TURN_ON)]
+        if was_on and not now_on:
+            return [Command(load_id, Action.TURN_OFF)]
+        return []
 
     def _set_mode_quietly(self, load_id: str, mode: Mode) -> None:
         if mode is Mode.AUTO:
             self._modes.pop(load_id, None)
         else:
             self._modes[load_id] = mode
+        if mode is Mode.FORCED and self._by_id[load_id].purpose is Purpose.TEMPER:
+            self._forced_temper[load_id] = ForcedTemperPhase.FRESH
+        else:
+            self._forced_temper.pop(load_id, None)
         # A manual mode overrides the automatic bookkeeping of the load.
         self._discharged.discard(load_id)
         self._no_reading.discard(load_id)
@@ -538,13 +641,16 @@ class Engine:
     def reset_cycle(self) -> list[Command]:
         """Start a new cycle: DISCHARGED loads go back to WAITING, and every
         load in Forced or Off goes back to Automatic (Forced ones are
-        switched off and wait like the rest).
+        switched off and wait like the rest). Forced + Templar is kept: it
+        is meant to run for days (an empty house).
 
         Runs by itself at ``cycle_reset_time`` and can be called by hand.
         Loads ON or NO_READING are left as they are.
         """
         commands = []
         for load_id in list(self._modes):
+            if load_id in self._forced_temper:
+                continue
             commands.extend(self.set_mode(load_id, Mode.AUTO))
         self._discharged.clear()
         return commands
@@ -645,6 +751,11 @@ class Engine:
         commands = []
         for load in self._loads:
             load_id = load.load_id
+            if load_id in self._forced_temper:
+                command = self._check_forced_temper(now, load, readings.get(load_id))
+                if command is not None:
+                    commands.append(command)
+                continue
             if load_id in self._discharged or load_id in self._modes:
                 continue
             reading = readings.get(load_id)
@@ -687,6 +798,51 @@ class Engine:
             else:
                 self._below_since.pop(load_id, None)
         return commands
+
+    def _check_forced_temper(
+        self, now: datetime, load: LoadConfig, reading: LoadReading | None
+    ) -> Command | None:
+        """Forced + Templar: a thermostat on the internal probe, whatever the
+        surplus. Heats up to the top of the range, rests until the probe is
+        below the bottom. Without a valid probe for a while: OFF, NO_READING.
+        """
+        load_id = load.load_id
+        was_on = load_id in self.relays_on
+        if not load.reading_is_valid(reading):
+            since = self._invalid_since.setdefault(load_id, now)
+            if (
+                load_id not in self._no_reading
+                and now - since >= self._config.load_reading_tolerance
+            ):
+                self._no_reading.add(load_id)
+                # Back with a valid probe: decide again from the top.
+                self._forced_temper[load_id] = ForcedTemperPhase.FRESH
+                if was_on:
+                    return Command(load_id, Action.TURN_OFF)
+            return None
+        self._invalid_since.pop(load_id, None)
+        self._no_reading.discard(load_id)
+        assert reading is not None and reading.internal_temp_c is not None
+        assert load.temper_target_c is not None
+        temp = reading.internal_temp_c
+        phase = self._forced_temper[load_id]
+        if phase is ForcedTemperPhase.FRESH:
+            phase = (
+                ForcedTemperPhase.HEATING
+                if temp < load.temper_target_c
+                else ForcedTemperPhase.RESTING
+            )
+        elif phase is ForcedTemperPhase.HEATING and temp >= load.temper_target_c:
+            phase = ForcedTemperPhase.RESTING
+        elif phase is ForcedTemperPhase.RESTING and temp < load.temper_restart_c:
+            phase = ForcedTemperPhase.HEATING
+        self._forced_temper[load_id] = phase
+        now_on = phase is ForcedTemperPhase.HEATING
+        if now_on and not was_on:
+            return Command(load_id, Action.TURN_ON)
+        if was_on and not now_on:
+            return Command(load_id, Action.TURN_OFF)
+        return None
 
     def _evaluate_start(
         self,

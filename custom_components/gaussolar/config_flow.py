@@ -211,7 +211,7 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
 #      internal probe; may be shared).
 # The 1/10 threshold and the max room temperature are stored with their
 # defaults and changed later in the panel; so are Charge/Temper and the
-# temper target. Until the panel exists, every consumer runs in Charge.
+# temper range (Charge until changed there).
 
 
 def _device_sensors(

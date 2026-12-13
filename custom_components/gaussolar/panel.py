@@ -2,7 +2,8 @@
 
 The panel is a plain web component served from ``frontend/`` (no build step,
 no third-party cards). It subscribes to ``gaussolar/subscribe`` for a live
-snapshot and saves the priority order with ``gaussolar/reorder``.
+snapshot, saves the priority order with ``gaussolar/reorder`` and Charge or
+a Templar range per storage heater with ``gaussolar/set_purpose``.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN
+from .const import DOMAIN, TEMPER_RANGES
 from .manager import SIGNAL_UPDATE, GausSolarManager
 from .state_history import async_history
 
@@ -35,6 +36,7 @@ _STATIC_REGISTERED = f"{DOMAIN}_static_registered"
 def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_reorder)
+    websocket_api.async_register_command(hass, ws_set_purpose)
     websocket_api.async_register_command(hass, ws_set_automatic)
     websocket_api.async_register_command(hass, ws_log_days)
     websocket_api.async_register_command(hass, ws_log_day)
@@ -104,6 +106,8 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
                 "power_w": manager.power(consumer),
                 "room_temp_c": manager.temperature(consumer.room_probe),
                 "internal_temp_c": manager.temperature(consumer.internal_probe),
+                "can_temper": consumer.can_temper,
+                "temper_range": manager.temper_range_of(consumer),
             }
         )
     return {
@@ -115,6 +119,7 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
         "battery_low": engine.battery_low,
         "low_battery_max_loads": manager.low_battery_max_loads,
         "consumers": consumers,
+        "temper_ranges": list(TEMPER_RANGES),
     }
 
 
@@ -164,6 +169,35 @@ def ws_reorder(
         manager.reorder(msg["order"])
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_order", str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_purpose",
+        vol.Required("consumer_id"): str,
+        # None = Charge; otherwise a Templar range (see TEMPER_RANGES).
+        vol.Required("temper_range"): vol.Any(None, vol.In(list(TEMPER_RANGES))),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_set_purpose(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Charge or Templar (with its range) for one storage heater."""
+    manager = _manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "GausSolar is not running")
+        return
+    if msg["consumer_id"] not in {c.id for c in manager.consumers}:
+        connection.send_error(msg["id"], "not_found", "Unknown consumer")
+        return
+    try:
+        manager.set_purpose(msg["consumer_id"], msg["temper_range"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_purpose", str(err))
         return
     connection.send_result(msg["id"])
 
