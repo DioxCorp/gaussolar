@@ -12,8 +12,19 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 > **Status: beta (0.1.0b7).** Try it first in a test installation. A new installation starts **Stopped**: it touches no relay until you switch it to Automatic.
 
 - Design decisions (in Spanish): [docs/DECISIONES.md](docs/DECISIONES.md)
+- How the code works, step by step for non-programmers (in Spanish): [docs/guia/](docs/guia/README.md)
+- Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Logo and brand files (free to reuse): [assets/logo/](assets/logo/)
 - License: MIT
+
+## How it decides
+
+- **Start:** the first waiting consumer in the priority list starts when production ≥ base load + power already committed + 1.25 × its nominal power, held for 10 minutes (dips under 1 minute are forgiven).
+- **Stop:** when production does not cover base load + committed power for 1 minute, the last consumer started is switched off (one per minute).
+- **Full:** a consumer with its own meter that drops below 1/10 of its nominal power for 1 minute is *Discharged* and frees its slot until 06:00.
+- **Templar** (storage heaters with an internal probe): heat only up to a range of the internal probe (30–60, 60–90 or 90–120 °C), for empty rooms.
+- **Battery:** below 50 % (or without a reading) only one consumer runs at a time.
+- **Invalid readings** are never taken as zero or cold: the consumer stops and the turn passes.
 
 ## Requirements
 
@@ -34,7 +45,8 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 - **GausSolar panel** (sidebar, admins only): live production, battery and consumers; priority order (drag or arrows, then save); the **Stop automation / Start automation** control; the data log download.
 - **Stopped** (default on a new installation, and the red **Stop automation** button): every relay is switched off once, then GausSolar only watches and logs what it would do. You can switch loads by hand.
 - **Automatic**: GausSolar switches the loads with the surplus. Loads switched on by hand become Forced.
-- **Thermostat per storage heater** in its room (Auto / Heat = Forced / Off) and a **mode selector** for other loads. Forced and Off go back to Auto at 06:00.
+- **Thermostat per storage heater** in its room (Auto / Heat = Forced / Off) and a **mode selector** for other loads. Forced and Off go back to Auto at 06:00 (except Forced + Templar, which keeps running).
+- **Purpose** per storage heater with an internal probe, in the panel: Charge (until its own thermostat cuts) or Templar 30–60 / 60–90 / 90–120 °C. In Forced, Templar works as a thermostat on the internal probe, with or without sun.
 - **Energy dashboard**: each consumer is added to Energy → Individual devices, using its meter's kWh counter (enabled if the meter ships it disabled) or an estimate.
 - **Data log**: one CSV per day in `<config>/gaussolar_log/` (7 days), downloadable from the panel.
 
