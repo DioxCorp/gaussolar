@@ -10,6 +10,7 @@ const TEXT = {
     save: "Guardar orden",
     saved: "Guardado",
     undo: "Deshacer cambios",
+    manage: "Añadir o editar consumidores",
     production: "Producción",
     committed: "Comprometida",
     battery: "Batería",
@@ -46,6 +47,7 @@ const TEXT = {
     save: "Save order",
     saved: "Saved",
     undo: "Undo changes",
+    manage: "Add or edit consumers",
     production: "Production",
     committed: "Committed",
     battery: "Battery",
@@ -117,6 +119,8 @@ button { font-family: inherit; }
 .pill { height: 40px; min-width: 44px; padding: 0 20px; border-radius: 20px; font-size: 14px; font-weight: 500; cursor: pointer; }
 .pill.outline { border: 1px solid var(--outline-color, #5f5f5f); background: transparent; color: var(--gs-primary); }
 .pill.filled { border: none; background: var(--gs-primary); color: var(--text-primary-color, #fff); }
+.pill.manage { display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; }
+.pill.manage span { display: flex; }
 .pill:disabled { opacity: 0.45; cursor: default; }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -159,6 +163,7 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 `;
 
 const ICON_UP = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/></svg>';
+const ICON_GEAR = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97s-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1s.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64z"/></svg>';
 const ICON_DOWN = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>';
 const ICON_DRAG = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4m6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4M9 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4m6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4m-6 7a2 2 0 1 1 0 4 2 2 0 0 1 0-4m6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4"/></svg>';
 
@@ -315,6 +320,7 @@ class GausSolarPanel extends HTMLElement {
         el(
           "div",
           { class: "actions" },
+          el("button", { type: "button", class: "pill outline manage", onclick: () => this._navigate("/config/integrations/integration/gaussolar") }, el("span", { html: ICON_GEAR }), t.manage),
           el("button", { type: "button", class: "pill outline", disabled: !edited, onclick: () => this._setOrder(data.consumers.map((c) => c.id)) }, t.undo),
           el("button", { type: "button", class: "pill filled", disabled: !edited, onclick: () => this._save() }, edited ? t.save : t.saved)
         )
@@ -358,6 +364,11 @@ class GausSolarPanel extends HTMLElement {
       this._focus = null;
       if (target && !target.disabled) target.focus();
     }
+  }
+
+  _navigate(path) {
+    history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
   _row(c, index, count, t) {
