@@ -182,7 +182,7 @@ class GausSolarManager:
         )
         self._saved_discharged: frozenset[str] = frozenset()
         self._saved_modes: dict[str, Mode] = {}
-        # Thermostat target (room maximum) per storage heater, set by the user.
+        # Thermostat setpoint (informative) per storage heater, set by the user.
         self.targets: dict[str, float] = {}
         self._last_enforced: dict[str, datetime] = {}
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -538,7 +538,7 @@ class GausSolarManager:
 
     @callback
     def set_target(self, consumer_id: str, target_c: float) -> None:
-        """Thermostat target of a storage heater (room maximum)."""
+        """Thermostat setpoint of a storage heater (informative, not a limit)."""
         self.targets[consumer_id] = target_c
         self.hass.async_create_task(self._save())
         self._notify()
