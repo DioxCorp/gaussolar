@@ -144,5 +144,30 @@
         "refresh": "🔄 Volver a leer las temperaturas"
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "production": {
+        "name": "Producción solar"
+      },
+      "committed_power": {
+        "name": "Potencia comprometida"
+      },
+      "state": {
+        "name": "Estado",
+        "state": {
+          "charging": "Cargando",
+          "tempering": "Templando",
+          "waiting": "En espera",
+          "discharged": "Descarga",
+          "no_reading": "Sin lectura"
+        }
+      }
+    },
+    "binary_sensor": {
+      "battery_low": {
+        "name": "Batería baja"
+      }
+    }
   }
 }

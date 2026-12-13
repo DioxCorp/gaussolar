@@ -1,0 +1,185 @@
+"""End-to-end tests of the HA glue: sensors -> engine -> relays."""
+
+from datetime import timedelta
+
+import pytest
+
+pytest.importorskip("pytest_homeassistant_custom_component")
+
+from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import HomeAssistant, ServiceCall
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from custom_components.gaussolar.const import (
+    CONF_BASE_LOAD_W,
+    CONF_BATTERY_SENSOR,
+    CONF_CUTOFF_PCT,
+    CONF_DEVICE,
+    CONF_KIND,
+    CONF_NOMINAL_POWER_W,
+    CONF_POWER_SENSOR,
+    CONF_PRODUCTION_SENSORS,
+    CONF_SWITCH,
+    DOMAIN,
+    SUBENTRY_CONSUMER,
+)
+
+W = {"device_class": "power", "unit_of_measurement": "W"}
+
+
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations):
+    return
+
+
+@pytest.fixture(autouse=True)
+def relays(hass: HomeAssistant) -> list[ServiceCall]:
+    """Fake switch services that really change the relay state, and the
+    radiators' meters follow their relay (1600 W while ON)."""
+    calls: list[ServiceCall] = []
+
+    async def handle(call: ServiceCall) -> None:
+        calls.append(call)
+        new = "on" if call.service == "turn_on" else "off"
+        ids = call.data["entity_id"]
+        for entity_id in [ids] if isinstance(ids, str) else ids:
+            hass.states.async_set(entity_id, new)
+            key = entity_id.split(".")[1]
+            hass.states.async_set(
+                f"sensor.{key}_power", "1600" if new == "on" else "0", W
+            )
+
+    hass.services.async_register("switch", "turn_on", handle)
+    hass.services.async_register("switch", "turn_off", handle)
+    for key in ("rad1", "rad2"):
+        hass.states.async_set(f"switch.{key}", "off")
+        hass.states.async_set(f"sensor.{key}_power", "0", W)
+    hass.states.async_set("sensor.pv", "0", W)
+    hass.states.async_set(
+        "sensor.battery", "90", {"device_class": "battery", "unit_of_measurement": "%"}
+    )
+    return calls
+
+
+def consumer(key: str, title: str) -> ConfigSubentryData:
+    return ConfigSubentryData(
+        data={
+            CONF_KIND: "storage_heater",
+            CONF_DEVICE: f"device_{key}",
+            CONF_SWITCH: f"switch.{key}",
+            CONF_POWER_SENSOR: f"sensor.{key}_power",
+            CONF_NOMINAL_POWER_W: 1600.0,
+            CONF_CUTOFF_PCT: 10.0,
+        },
+        subentry_type=SUBENTRY_CONSUMER,
+        title=title,
+        unique_id=None,
+    )
+
+
+async def setup(hass: HomeAssistant, battery: bool = False) -> MockConfigEntry:
+    data = {CONF_PRODUCTION_SENSORS: ["sensor.pv"], CONF_BASE_LOAD_W: 600.0}
+    if battery:
+        data[CONF_BATTERY_SENSOR] = "sensor.battery"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=DOMAIN,
+        data=data,
+        subentries_data=[consumer("rad1", "Radiador 1"), consumer("rad2", "Radiador 2")],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def advance(hass: HomeAssistant, freezer, minutes: float) -> None:
+    """Move the clock forward in 10 s steps, like real sensors updating."""
+    for _ in range(int(minutes * 6)):
+        freezer.tick(timedelta(seconds=10))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+
+
+def state(hass: HomeAssistant, entity_id: str) -> str:
+    return hass.states.get(entity_id).state
+
+
+async def test_relay_on_at_start_is_switched_off(hass, relays):
+    hass.states.async_set("switch.rad1", "on")
+    await setup(hass)
+    assert state(hass, "switch.rad1") == "off"
+    assert state(hass, "sensor.radiador_1_state") == "waiting"
+
+
+async def test_starts_after_10_minutes_of_surplus_in_priority_order(
+    hass, freezer, relays
+):
+    await setup(hass)
+    # 600 base + 1.25 x 1600 = 2600 W for the first radiator.
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 9.5)
+    assert state(hass, "switch.rad1") == "off"
+    await advance(hass, freezer, 1)
+    assert state(hass, "switch.rad1") == "on"
+    assert state(hass, "switch.rad2") == "off"
+    assert state(hass, "sensor.radiador_1_state") == "charging"
+    assert state(hass, "sensor.radiador_2_state") == "waiting"
+    assert state(hass, "sensor.gaussolar_committed_power") == "1600.0"
+    assert state(hass, "sensor.gaussolar_solar_production") == "3000.0"
+
+
+async def test_low_production_switches_off_after_one_minute(hass, freezer, relays):
+    await setup(hass)
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 10.5)
+    assert state(hass, "switch.rad1") == "on"
+    hass.states.async_set("sensor.pv", "1000", W)  # < 600 + 1600
+    await advance(hass, freezer, 0.5)
+    assert state(hass, "switch.rad1") == "on"
+    await advance(hass, freezer, 1)
+    assert state(hass, "switch.rad1") == "off"
+    assert state(hass, "sensor.radiador_1_state") == "waiting"
+
+
+async def test_arbiter_puts_back_a_relay_changed_by_hand(hass, freezer, relays):
+    await setup(hass)
+    hass.states.async_set("switch.rad2", "on")  # Someone switches it on.
+    await advance(hass, freezer, 1.5)
+    assert state(hass, "switch.rad2") == "off"
+
+
+async def test_discharged_is_remembered_across_a_restart(hass, freezer, relays):
+    entry = await setup(hass)
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 10.5)
+    assert state(hass, "switch.rad1") == "on"
+    # Its own thermostat cuts: standby draw, below 1/10 for a minute.
+    hass.states.async_set("sensor.rad1_power", "8", W)
+    await advance(hass, freezer, 2.5)
+    assert state(hass, "sensor.radiador_1_state") == "discharged"
+    assert state(hass, "switch.rad1") == "off"
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert state(hass, "sensor.radiador_1_state") == "discharged"
+    assert state(hass, "sensor.radiador_2_state") == "waiting"
+
+
+async def test_battery_low_sensor_only_with_a_battery(hass, relays):
+    await setup(hass)
+    assert hass.states.get("binary_sensor.gaussolar_low_battery") is None
+
+
+async def test_battery_low_sensor(hass, relays):
+    await setup(hass, battery=True)
+    assert state(hass, "binary_sensor.gaussolar_low_battery") == "off"
+    hass.states.async_set(
+        "sensor.battery", "30", {"device_class": "battery", "unit_of_measurement": "%"}
+    )
+    await hass.async_block_till_done()
+    assert state(hass, "binary_sensor.gaussolar_low_battery") == "on"
+

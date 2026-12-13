@@ -178,9 +178,8 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             errors = _validate(self.hass, user_input)
             if not errors:
-                return self.async_update_reload_and_abort(
-                    entry, data=_clean(user_input)
-                )
+                # The entry's update listener reloads GausSolar.
+                return self.async_update_and_abort(entry, data=_clean(user_input))
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
@@ -606,7 +605,8 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
     def _finish(self) -> SubentryFlowResult:
         title = self._data.pop(CONF_NAME)
         if self.source == SOURCE_RECONFIGURE:
-            return self.async_update_reload_and_abort(
+            # The entry's update listener reloads GausSolar.
+            return self.async_update_and_abort(
                 self._get_entry(),
                 self._get_reconfigure_subentry(),
                 title=title,

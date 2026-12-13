@@ -132,3 +132,19 @@ def test_templar_still_at_target_after_reset_is_discharged_again():
     assert engine.load_state("radiator_t") is LoadState.DISCHARGED
     engine.evaluate(at(3, 6), 0, {"radiator_t": LoadReading(internal_temp_c=30)})
     assert engine.load_state("radiator_t") is LoadState.WAITING
+
+
+def test_discharged_loads_can_be_saved_and_restored():
+    engine = discharged_engine(RAD1, RAD2)
+    assert engine.discharged_load_ids == frozenset({"radiator_1"})
+
+    # After a restart: a fresh engine gets the saved set back.
+    fresh = Engine(GlobalConfig(base_load_w=900), (RAD1, RAD2))
+    fresh.restore_discharged(engine.discharged_load_ids | {"deleted_consumer"})
+    assert fresh.load_state("radiator_1") is LoadState.DISCHARGED
+    assert fresh.load_state("radiator_2") is LoadState.WAITING
+    assert fresh.next_candidate() == RAD2
+    # And it is released at the next cycle reset as usual.
+    fresh.evaluate(at(1, 13), PLENTY, power(1500, "radiator_1", "radiator_2"))
+    fresh.evaluate(at(2, 6), 0, power(0, "radiator_1", "radiator_2"))
+    assert fresh.load_state("radiator_1") is LoadState.WAITING

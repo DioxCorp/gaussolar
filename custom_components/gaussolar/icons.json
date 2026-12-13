@@ -1,0 +1,21 @@
+{
+  "entity": {
+    "sensor": {
+      "production": { "default": "mdi:solar-power" },
+      "committed_power": { "default": "mdi:transmission-tower-import" },
+      "state": {
+        "default": "mdi:radiator",
+        "state": {
+          "charging": "mdi:radiator",
+          "tempering": "mdi:thermometer-chevron-up",
+          "waiting": "mdi:timer-sand",
+          "discharged": "mdi:check-circle-outline",
+          "no_reading": "mdi:alert-circle-outline"
+        }
+      }
+    },
+    "binary_sensor": {
+      "battery_low": { "default": "mdi:battery-alert" }
+    }
+  }
+}
