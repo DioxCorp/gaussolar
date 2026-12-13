@@ -58,6 +58,7 @@ from .const import (
     SUBENTRY_CONSUMER,
     TEMPERATURE_UNIT,
 )
+from .energy import find_counter
 
 
 SCHEMA = vol.Schema(
@@ -384,6 +385,11 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 )
                 if error:
                     errors[CONF_POWER_SENSOR] = error
+            parent = user_input.get(CONF_ENERGY_PARENT)
+            if parent and meter:
+                own = find_counter(self.hass, meter)
+                if own is not None and own.entity_id == parent:
+                    errors[CONF_ENERGY_PARENT] = "parent_is_own_counter"
             power = float(user_input[CONF_NOMINAL_POWER_W])
             if power < MIN_NOMINAL_POWER_W:
                 errors[CONF_NOMINAL_POWER_W] = "nominal_power_too_low"
@@ -399,7 +405,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 )
                 if meter:
                     self._data[CONF_POWER_SENSOR] = meter
-                if parent := user_input.get(CONF_ENERGY_PARENT):
+                if parent:
                     self._data[CONF_ENERGY_PARENT] = parent
                 if self._data[CONF_KIND] == KIND_STORAGE_HEATER:
                     return await self.async_step_internal_probe()

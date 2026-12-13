@@ -200,14 +200,15 @@ async def _async_sync(hass: HomeAssistant, manager: GausSolarManager) -> None:
             }
             if want["rate"]:
                 device["stat_rate"] = want["rate"]
-            if want["parent"] and want["parent"] in present:
-                device["included_in_stat"] = want["parent"]
-            elif want["parent"]:
+            parent = want["parent"] if want["parent"] != want["stat"] else None
+            if parent and parent in present:
+                device["included_in_stat"] = parent
+            elif parent:
                 _LOGGER.warning(
                     "%s: %s is not an individual device in the energy "
                     "dashboard, so it cannot contain it",
                     want["name"],
-                    want["parent"],
+                    parent,
                 )
             devices.append(device)
             present.add(want["stat"])

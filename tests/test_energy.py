@@ -197,3 +197,15 @@ async def test_included_in_a_floor_meter(hass, hass_storage, relays):
     found = {d["stat_consumption"]: d for d in await devices(hass)}
     assert found["sensor.rad1_energy"]["included_in_stat"] == "sensor.floor_energy"
     assert "included_in_stat" not in found["sensor.rad2_energy"]
+
+
+async def test_own_counter_as_parent_is_ignored(hass, hass_storage, relays, caplog):
+    meter(hass)
+    energy_prefs(hass_storage, [])
+    rad1 = consumer("rad1", "Radiador 1")
+    rad1["data"][CONF_ENERGY_PARENT] = "sensor.rad1_energy"
+    await setup(hass, rad1)
+    assert await devices(hass) == [
+        {"stat_consumption": "sensor.rad1_energy", "name": "Radiador 1", "stat_rate": "sensor.rad1_power"}
+    ]
+    assert "cannot contain it" not in caplog.text
