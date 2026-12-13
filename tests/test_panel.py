@@ -109,3 +109,4 @@ async def test_panel_is_registered_for_admins_when_the_frontend_runs(
 
 async def _async_noop(*args, **kwargs):
     return None
+

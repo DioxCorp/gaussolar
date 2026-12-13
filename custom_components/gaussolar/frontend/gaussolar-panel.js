@@ -22,6 +22,10 @@ const TEXT = {
     relayOff: "relé apagado",
     wouldOn: "GausSolar lo encendería",
     wouldOff: "GausSolar lo apagaría",
+    history: "Historial",
+    historyText: "Cuándo ha estado cada consumidor en cada estado, en el orden de prioridad. Pasa el ratón por una barra para ver las horas.",
+    last24: "Últimas 24 h",
+    noData: "Sin datos",
     log: "Registro de datos",
     logText: "Un archivo por día con lo que GausSolar ve y decide minuto a minuto. Se guardan 7 días.",
     download: "Descargar",
@@ -74,6 +78,10 @@ const TEXT = {
     relayOff: "relay off",
     wouldOn: "GausSolar would switch it on",
     wouldOff: "GausSolar would switch it off",
+    history: "History",
+    historyText: "When each consumer was in each state, in priority order. Hover over a bar to see the times.",
+    last24: "Last 24 h",
+    noData: "No data",
     log: "Data log",
     logText: "One file per day with what GausSolar sees and decides, minute by minute. Kept for 7 days.",
     download: "Download",
@@ -197,6 +205,19 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .log .label { font-size: 16px; font-weight: 500; }
 .log .text { font-size: 13px; color: var(--gs-muted); margin-top: 4px; }
 .log select { height: 40px; border-radius: 8px; padding: 0 10px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 14px; }
+.history { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.history .head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.history .what { flex: 1 1 260px; }
+.history .label { font-size: 16px; font-weight: 500; }
+.history .text { font-size: 13px; color: var(--gs-muted); margin-top: 4px; }
+.history select { height: 40px; border-radius: 8px; padding: 0 10px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 14px; }
+.timeline { display: grid; grid-template-columns: minmax(70px, max-content) minmax(0, 1fr); column-gap: 10px; row-gap: 6px; align-items: center; }
+.timeline .who { font-size: 13px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.track { position: relative; height: 24px; border-radius: 4px; overflow: hidden; background: var(--secondary-background-color, #2e2e2e); }
+.span { position: absolute; top: 0; bottom: 0; }
+.span.no_data { background: repeating-linear-gradient(45deg, transparent 0 4px, rgba(127, 127, 127, 0.18) 4px 8px); }
+.axis { position: relative; height: 18px; font-size: 12px; color: var(--gs-muted); }
+.axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .legend { padding: 16px 18px; }
 .legend .label { font-size: 13px; color: var(--gs-muted); margin-bottom: 10px; }
 .legend .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -273,6 +294,10 @@ class GausSolarPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._historyTimer) {
+      clearInterval(this._historyTimer);
+      this._historyTimer = null;
+    }
     if (this._unsub) {
       this._unsub.then((unsub) => unsub()).catch(() => {});
       this._unsub = null;
@@ -413,6 +438,7 @@ class GausSolarPanel extends HTMLElement {
       main.append(list);
     }
 
+    main.append(this._historyCard(t, ids));
     main.append(this._logCard(t));
 
     const legend = el("div", { class: "chips" });
@@ -434,6 +460,90 @@ class GausSolarPanel extends HTMLElement {
       this._error = err && err.message ? err.message : String(err);
       this._render();
     }
+  }
+
+  async _loadHistory() {
+    const day = this._historyDay || null;
+    try {
+      this._history = await this._hass.connection.sendMessagePromise({ type: "gaussolar/history", day });
+      this._historyError = null;
+    } catch (err) {
+      this._historyError = err && err.message ? err.message : String(err);
+    }
+    this._historyAt = Date.now();
+    if (!this._dragId) this._render();
+  }
+
+  _historyCard(t, ids) {
+    // The last 24 hours are read again every 2 minutes; a past day once.
+    const stale = !this._historyAt || (!this._historyDay && Date.now() - this._historyAt > 120000);
+    if (stale && !this._historyLoading) {
+      this._historyLoading = true;
+      this._loadHistory().finally(() => (this._historyLoading = false));
+    }
+    if (!this._historyTimer) {
+      this._historyTimer = setInterval(() => {
+        if (this.isConnected && !this._historyDay && !this._dragId) this._render();
+      }, 120000);
+    }
+    const lang = (this._hass && this._hass.language) || "en";
+    const select = el("select", { "aria-label": t.history });
+    select.append(el("option", { value: "" }, t.last24));
+    const history = this._history;
+    for (const day of (history && history.days) || []) {
+      const label = new Date(day + "T12:00:00").toLocaleDateString(lang, { weekday: "short", day: "numeric", month: "short" });
+      select.append(el("option", { value: day }, label));
+    }
+    select.value = this._historyDay || "";
+    select.addEventListener("change", () => {
+      this._historyDay = select.value || null;
+      this._historyAt = 0;
+      this._render();
+    });
+    const card = el(
+      "section",
+      { class: "card history", "aria-label": t.history },
+      el("div", { class: "head" }, el("div", { class: "what" }, el("div", { class: "label" }, t.history), el("div", { class: "text" }, t.historyText)), select)
+    );
+    if (this._historyError) card.append(el("div", { class: "error" }, this._historyError));
+    if (!history || (history.day || null) !== (this._historyDay || null)) return card;
+    const total = history.end - history.start;
+    if (total <= 0) return card;
+    const pct = (ms) => (((ms - history.start) / total) * 100).toFixed(3) + "%";
+    const time = (ms) => new Date(ms).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+    const byId = Object.fromEntries(history.consumers.map((c) => [c.id, c]));
+    const order = ids.filter((id) => byId[id]).concat(history.consumers.map((c) => c.id).filter((id) => !ids.includes(id)));
+    const grid = el("div", { class: "timeline" });
+    for (const id of order) {
+      const consumer = byId[id];
+      const track = el("div", { class: "track" });
+      for (const span of consumer.spans) {
+        const name = span.state === "no_data" ? t.noData : t.states[span.state] || span.state;
+        const bar = el("div", { class: "span " + span.state, title: name + " · " + time(span.start) + " – " + time(span.end) });
+        bar.style.left = pct(span.start);
+        bar.style.width = (((span.end - span.start) / total) * 100).toFixed(3) + "%";
+        if (STATE_COLORS[span.state]) bar.style.background = STATE_COLORS[span.state];
+        track.append(bar);
+      }
+      grid.append(el("div", { class: "who", title: consumer.name }, consumer.name), track);
+    }
+    // Time axis: a mark every 2 hours (4 on a phone).
+    const axis = el("div", { class: "axis" });
+    const step = (this._narrow ? 4 : 2) * 3600000;
+    const first = new Date(history.start);
+    first.setMinutes(0, 0, 0);
+    let tick = first.getTime() + 3600000;
+    while (tick < history.end) {
+      if (new Date(tick).getHours() % (step / 3600000) === 0 && tick - history.start > total * 0.03 && history.end - tick > total * 0.03) {
+        const mark = el("span", {}, time(tick));
+        mark.style.left = pct(tick);
+        axis.append(mark);
+      }
+      tick += 3600000;
+    }
+    grid.append(el("div"), axis);
+    card.append(grid);
+    return card;
   }
 
   async _loadDays() {

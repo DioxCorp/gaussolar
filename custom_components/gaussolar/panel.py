@@ -21,6 +21,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN
 from .manager import SIGNAL_UPDATE, GausSolarManager
+from .state_history import async_history
 
 PANEL_URL_PATH = DOMAIN
 PANEL_COMPONENT = "gaussolar-panel"
@@ -37,6 +38,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_automatic)
     websocket_api.async_register_command(hass, ws_log_days)
     websocket_api.async_register_command(hass, ws_log_day)
+    websocket_api.async_register_command(hass, ws_history)
 
 
 async def async_register_panel(hass: HomeAssistant) -> None:
@@ -226,3 +228,24 @@ async def ws_log_day(
     connection.send_result(
         msg["id"], {"filename": f"gaussolar-{msg['day']}.csv", "content": content}
     )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/history", vol.Optional("day"): vol.Any(None, str)}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_history(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """States of every consumer over the last 24 h or one day (YYYY-MM-DD)."""
+    manager = _manager(hass)
+    if manager is None:
+        _not_loaded(connection, msg["id"])
+        return
+    try:
+        result = await async_history(hass, manager, msg.get("day"))
+    except ValueError:
+        connection.send_error(msg["id"], "invalid_day", "Use YYYY-MM-DD")
+        return
+    connection.send_result(msg["id"], result)

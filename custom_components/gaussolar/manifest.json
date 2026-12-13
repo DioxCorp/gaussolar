@@ -18,6 +18,7 @@
   "after_dependencies": [
     "energy",
     "frontend",
-    "panel_custom"
+    "panel_custom",
+    "recorder"
   ]
 }
