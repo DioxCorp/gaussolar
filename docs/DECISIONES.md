@@ -47,9 +47,9 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 - **Equipo ya caliente:** si tras el periodo de gracia el consumo no ha superado el 10 % de `P_nom`, se considera que ya estaba cargado: se apaga la orden y se marca el hueco como gastado, en lugar de esperar indefinidamente.
 - **Consumo base:** potencia fija de la casa que no gestiona GausSolar. Es configurable.
 - **Ejemplo** (consumo base de 900 W, radiadores de 1600 W): el primer radiador arranca con producción ≥ 900 + 2000 = 2900 W. El segundo arranca con ≥ 900 + 1600 + 2000 = 4500 W. Un sistema de peldaños fijos de 2000 W habría arrancado el segundo a 4900 W.
-- **Automático y Parado (parada de emergencia):** GausSolar tiene un interruptor general «Automático» (también en el panel, con un botón rojo PARADA). Sustituye al STOP descrito antes; RESET queda pendiente.
+- **Automático y Parado (parada de emergencia):** GausSolar tiene un interruptor general «Automático» (también en el panel, con un botón rojo «Parar automatismo» y uno verde «Encender automatismo»: los botones dicen la orden en imperativo, y el texto de al lado dice el estado). Sustituye al STOP descrito antes; RESET queda pendiente.
   - **Automático:** GausSolar manda sobre los relés como se describe en este documento.
-  - **PARADA:** apaga una vez todos los relés de los consumidores, todos los modos vuelven a Automático y desde ese momento GausSolar no toca ningún relé. Se pueden encender a mano.
+  - **Parar automatismo (estado Parado):** apaga una vez todos los relés de los consumidores, todos los modos vuelven a Automático y desde ese momento GausSolar no toca ningún relé. Se pueden encender a mano.
   - **Parado observa:** sigue leyendo producción, batería, consumos y sondas y decide como si mandara (un consumidor que tendría encendido cuenta con su potencia nominal), y registra lo que haría. Los modos no se pueden cambiar mientras está Parado.
   - **Una instalación nueva arranca Parada:** no toca nada hasta que se pulsa Automático. El estado se guarda y se mantiene tras reiniciar.
   - **Al pasar a Automático:** el motor empieza de cero (todos En espera, con su espera de 10 minutos). Un relé encendido a mano pasa a Forzado, así no se apaga nada que esté en uso.

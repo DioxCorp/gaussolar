@@ -23,8 +23,8 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 
 ## Using it
 
-- **GausSolar panel** (sidebar, admins only): live production, battery and consumers; priority order (drag or arrows, then save); the **Automatic / STOP** control; the data log download.
-- **Stopped** (default on a new installation, and the red STOP button): every relay is switched off once, then GausSolar only watches and logs what it would do. You can switch loads by hand.
+- **GausSolar panel** (sidebar, admins only): live production, battery and consumers; priority order (drag or arrows, then save); the **Stop automation / Start automation** control; the data log download.
+- **Stopped** (default on a new installation, and the red **Stop automation** button): every relay is switched off once, then GausSolar only watches and logs what it would do. You can switch loads by hand.
 - **Automatic**: GausSolar switches the loads with the surplus. Loads switched on by hand become Forced.
 - **Thermostat per storage heater** in its room (Auto / Heat = Forced / Off) and a **mode selector** for other loads. Forced and Off go back to Auto at 06:00.
 - **Energy dashboard**: each consumer is added to Energy → Individual devices, using its meter's kWh counter (enabled if the meter ships it disabled) or an estimate.
