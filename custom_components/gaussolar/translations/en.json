@@ -206,6 +206,16 @@
           }
         }
       }
+    },
+    "switch": {
+      "automatic": {
+        "name": "Automatic"
+      }
+    }
+  },
+  "exceptions": {
+    "stopped": {
+      "message": "GausSolar is stopped. Switch GausSolar to Automatic to change modes."
     }
   }
 }

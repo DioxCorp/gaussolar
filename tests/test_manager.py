@@ -8,6 +8,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -36,10 +37,13 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 
 @pytest.fixture(autouse=True)
-def relays(hass: HomeAssistant) -> list[ServiceCall]:
+async def relays(hass: HomeAssistant) -> list[ServiceCall]:
     """Fake switch services that really change the relay state, and the
     radiators' meters follow their relay (1600 W while ON)."""
     calls: list[ServiceCall] = []
+    # Loaded first, so its services are replaced by the fakes below
+    # (GausSolar has a switch of its own).
+    assert await async_setup_component(hass, "switch", {})
 
     async def handle(call: ServiceCall) -> None:
         calls.append(call)

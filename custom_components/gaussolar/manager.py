@@ -11,10 +11,20 @@ again from WAITING, except those saved as DISCHARGED before the restart
 (Forced, Off) are kept the same way; Forced relays are switched on again.
 The thermostat target of each storage heater and the priority order (set
 in the GausSolar panel) are kept for good.
+
+Automatic or Stopped (a global switch, also in the panel). Stopped is the
+state of a new installation and the emergency stop: pressing it switches
+every relay off once, sets every mode back to Auto, and from then on
+GausSolar touches no relay. It keeps reading and deciding as if it were in
+charge (a load it would have on counts as drawing its nominal power), and
+logs what it would do and every relay switched from outside. Back in
+Automatic, the engine starts afresh; a relay found on (switched by hand)
+becomes Forced, so nothing in use is switched off.
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
@@ -30,6 +40,7 @@ from homeassistant.const import (
     STATE_ON,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_point_in_time,
@@ -60,6 +71,7 @@ from .const import (
     KIND_STORAGE_HEATER,
     SUBENTRY_CONSUMER,
 )
+from .datalog import DataLog
 from .engine import (
     Action,
     Command,
@@ -80,6 +92,10 @@ STORAGE_VERSION = 1
 # The arbiter re-sends a relay order at most this often per relay.
 ENFORCE_INTERVAL = timedelta(minutes=1)
 HEARTBEAT = timedelta(minutes=1)
+# A new installation starts Stopped: it touches no relay until told to.
+DEFAULT_AUTOMATIC = False
+# A relay change this soon after GausSolar's own order is that order.
+OWN_ORDER_WINDOW = timedelta(minutes=1)
 # Sent after every change, for the panel (survives a reload of the entry).
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 
@@ -154,22 +170,12 @@ class GausSolarManager:
             for sub in entry.subentries.values()
             if sub.subentry_type == SUBENTRY_CONSUMER
         ]
-        self.engine = Engine(
-            GlobalConfig(
-                base_load_w=data[CONF_BASE_LOAD_W],
-                has_battery_sensor=self.battery_sensor is not None,
-            ),
-            [
-                LoadConfig(
-                    load_id=c.id,
-                    nominal_power_w=c.nominal_power_w,
-                    priority=n,
-                    has_power_meter=c.power_sensor is not None,
-                    cutoff_ratio=c.cutoff_ratio,
-                )
-                for n, c in enumerate(self.consumers)
-            ],
-        )
+        self.engine = self._new_engine()
+        # Stopped until the user switches it to Automatic (also when new).
+        self.automatic = DEFAULT_AUTOMATIC
+        self.log = DataLog(hass)
+        # Last order GausSolar gave each relay: (state, when).
+        self._ordered: dict[str, tuple[str, datetime]] = {}
         self.production_w: float | None = None
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
@@ -183,10 +189,37 @@ class GausSolarManager:
         self._timer: CALLBACK_TYPE | None = None
         self._listeners: list[Callable[[], None]] = []
 
+    def _new_engine(self) -> Engine:
+        """A fresh engine: every load waiting, in Auto, in priority order."""
+        return Engine(
+            GlobalConfig(
+                base_load_w=self.entry.data[CONF_BASE_LOAD_W],
+                has_battery_sensor=self.battery_sensor is not None,
+            ),
+            [
+                LoadConfig(
+                    load_id=c.id,
+                    nominal_power_w=c.nominal_power_w,
+                    priority=n,
+                    has_power_meter=c.power_sensor is not None,
+                    cutoff_ratio=c.cutoff_ratio,
+                )
+                for n, c in enumerate(self.consumers)
+            ],
+        )
+
     # -- life cycle -----------------------------------------------------------
 
     async def async_start(self) -> None:
         await self._restore()
+        if self.automatic:
+            await self._take_relays()
+        else:
+            _LOGGER.info("Start: GausSolar is stopped; relays are left as they are")
+        await self._start_watching()
+
+    async def _take_relays(self) -> None:
+        """Automatic start: relays as the engine wants (off unless Forced)."""
         forced = self.engine.relays_on
         for consumer in self.consumers:
             relay = self._relay_state(consumer)
@@ -197,6 +230,8 @@ class GausSolarManager:
                 _LOGGER.info("Start: %s is Forced, switching on (%s)", consumer.name, consumer.switch)
                 self._last_enforced[consumer.id] = dt_util.now()
                 await self._call(consumer, SERVICE_TURN_ON)
+
+    async def _start_watching(self) -> None:
         watched = set(self.production_sensors)
         if self.battery_sensor:
             watched.add(self.battery_sensor)
@@ -225,6 +260,7 @@ class GausSolarManager:
             self._timer()
             self._timer = None
         await self._save()
+        await self.log.async_flush()
 
     # -- persistence -------------------------------------------------------
 
@@ -232,6 +268,7 @@ class GausSolarManager:
         saved = await self._store.async_load()
         if not saved:
             return
+        self.automatic = bool(saved.get("automatic", DEFAULT_AUTOMATIC))
         ids = {c.id for c in self.consumers}
         saved_order = [i for i in saved.get("order", []) if i in ids]
         if saved_order:
@@ -250,7 +287,8 @@ class GausSolarManager:
                 modes[load_id] = Mode(value)
             except ValueError:
                 continue
-        self.engine.restore_modes(modes)
+        if self.automatic:  # Stopped means every mode is Auto.
+            self.engine.restore_modes(modes)
         self._saved_discharged = self.engine.discharged_load_ids
         self._saved_modes = self.engine.modes
 
@@ -270,6 +308,7 @@ class GausSolarManager:
                 ),
                 "targets": dict(sorted(self.targets.items())),
                 "order": list(self.engine.priority_order),
+                "automatic": self.automatic,
             }
         )
 
@@ -277,11 +316,35 @@ class GausSolarManager:
 
     @callback
     def _on_change(self, event: Event) -> None:
+        self._note_outside_switching(event)
         self._evaluate()
+
+    @callback
+    def _note_outside_switching(self, event: Event) -> None:
+        """Log a relay switched by someone other than GausSolar."""
+        entity_id = event.data["entity_id"]
+        consumer = next((c for c in self.consumers if c.switch == entity_id), None)
+        old, new = event.data.get("old_state"), event.data.get("new_state")
+        if consumer is None or old is None or new is None:
+            return
+        if new.state not in (STATE_ON, STATE_OFF) or old.state not in (STATE_ON, STATE_OFF):
+            return
+        if new.state == old.state:
+            return
+        now = dt_util.now()
+        order = self._ordered.get(consumer.id)
+        if order and order[0] == new.state and now - order[1] < OWN_ORDER_WINDOW:
+            return
+        _LOGGER.info(
+            "%s: relay %s switched %s from outside GausSolar", consumer.name, consumer.switch, new.state
+        )
+        self._log_event(now, consumer, f"outside_{new.state}")
 
     @callback
     def _on_heartbeat(self, now: datetime) -> None:
         self._evaluate()
+        self._log_sample(dt_util.now())
+        self.hass.async_create_task(self.log.async_flush())
 
     @callback
     def _on_deadline(self, now: datetime) -> None:
@@ -295,12 +358,21 @@ class GausSolarManager:
             [_power_reading(self.hass, e) for e in self.production_sensors]
         )
         readings = {}
+        wanted_on = self.engine.relays_on
         for consumer in self.consumers:
             power = (
                 to_watts(_power_reading(self.hass, consumer.power_sensor))
                 if consumer.power_sensor
                 else None
             )
+            if (
+                not self.automatic
+                and power is not None
+                and consumer.id in wanted_on
+                and self._relay_state(consumer) != STATE_ON
+            ):
+                # Stopped: a load it would have on draws its nominal power.
+                power = consumer.nominal_power_w
             readings[consumer.id] = LoadReading(
                 power_w=power,
                 internal_temp_c=_float_state(self.hass, consumer.internal_probe),
@@ -309,9 +381,17 @@ class GausSolarManager:
         commands = self.engine.evaluate(
             _naive_local(now), self.production_w, readings, battery
         )
-        for command in commands:
-            self._send(command, now)
-        self._enforce(now, {c.load_id for c in commands})
+        if self.automatic:
+            for command in commands:
+                self._send(command, now)
+            self._enforce(now, {c.load_id for c in commands})
+        else:
+            for command in commands:
+                consumer = self._consumer(command.load_id)
+                _LOGGER.info(
+                    "Stopped: would %s %s", _service(command).replace("_", " "), consumer.name
+                )
+                self._log_event(now, consumer, f"would_{_service(command)}")
         self._schedule()
         self._after_change()
 
@@ -352,8 +432,9 @@ class GausSolarManager:
 
     def _send(self, command: Command, now: datetime) -> None:
         consumer = self._consumer(command.load_id)
-        service = SERVICE_TURN_ON if command.action is Action.TURN_ON else SERVICE_TURN_OFF
+        service = _service(command)
         _LOGGER.info("%s: %s (%s)", consumer.name, service, consumer.switch)
+        self._log_event(now, consumer, service)
         self._last_enforced[consumer.id] = now
         self.hass.async_create_task(self._call(consumer, service))
 
@@ -384,6 +465,8 @@ class GausSolarManager:
             self.hass.async_create_task(self._call(consumer, service))
 
     async def _call(self, consumer: Consumer, service: str) -> None:
+        state = STATE_ON if service == SERVICE_TURN_ON else STATE_OFF
+        self._ordered[consumer.id] = (state, dt_util.now())
         try:
             await self.hass.services.async_call(
                 "switch", service, {ATTR_ENTITY_ID: consumer.switch}, blocking=True
@@ -405,7 +488,8 @@ class GausSolarManager:
         return self.engine.mode(consumer_id)
 
     def relay_on(self, consumer_id: str) -> bool:
-        return consumer_id in self.engine.relays_on
+        """Whether the relay really is on now."""
+        return self._relay_state(self._consumer(consumer_id)) == STATE_ON
 
     def temperature(self, entity_id: str | None) -> float | None:
         return _float_state(self.hass, entity_id)
@@ -426,6 +510,10 @@ class GausSolarManager:
     @callback
     def set_mode(self, consumer_id: str, mode: Mode) -> None:
         """Manual mode chosen by the user (thermostat or mode selector)."""
+        if not self.automatic:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="stopped"
+            )
         consumer = self._consumer(consumer_id)
         _LOGGER.info("%s: mode %s", consumer.name, mode.value)
         now = dt_util.now()
@@ -454,3 +542,67 @@ class GausSolarManager:
         self.targets[consumer_id] = target_c
         self.hass.async_create_task(self._save())
         self._notify()
+
+    def relay_wanted_on(self, consumer_id: str) -> bool:
+        """Whether GausSolar wants (or, stopped, would want) the relay on."""
+        return consumer_id in self.engine.relays_on
+
+    # -- automatic / stop --------------------------------------------------
+
+    async def async_set_automatic(self, automatic: bool) -> None:
+        """Automatic: GausSolar takes the relays. Off: emergency stop."""
+        if automatic == self.automatic:
+            return
+        self.automatic = automatic
+        self.engine = self._new_engine()  # Modes back to Auto, timers afresh.
+        self._last_enforced.clear()
+        now = dt_util.now()
+        if automatic:
+            _LOGGER.info("GausSolar: Automatic")
+            for consumer in self.consumers:
+                if self._relay_state(consumer) == STATE_ON:
+                    _LOGGER.info("%s was switched on by hand: now Forced", consumer.name)
+                    self.engine.set_mode(consumer.id, Mode.FORCED)
+                    self._log_event(now, consumer, "forced_on_resume")
+        else:
+            _LOGGER.warning("GausSolar: STOP, switching every relay off")
+            for consumer in self.consumers:
+                self._log_event(now, consumer, "stop")
+            await asyncio.gather(
+                *(self._call(c, SERVICE_TURN_OFF) for c in self.consumers)
+            )
+        await self._save()
+        self._evaluate()
+
+    # -- data log ----------------------------------------------------------
+
+    def _common(self) -> dict[str, Any]:
+        return {
+            "automatic": self.automatic,
+            "production_w": self.production_w,
+            "battery_pct": _float_state(self.hass, self.battery_sensor),
+            "committed_w": self.engine.committed_power_w,
+        }
+
+    def _log_event(self, now: datetime, consumer: Consumer, event: str) -> None:
+        self.log.add(now, **self._common(), consumer=consumer.name, event=event)
+
+    def _log_sample(self, now: datetime) -> None:
+        common = self._common()
+        for consumer in self.consumers:
+            self.log.add(
+                now,
+                **common,
+                consumer=consumer.name,
+                relay=self._relay_state(consumer),
+                gaussolar_wants=STATE_ON if self.relay_wanted_on(consumer.id) else STATE_OFF,
+                state=self.state_of(consumer.id).value,
+                mode=self.mode_of(consumer.id).value,
+                power_w=self.power(consumer),
+                internal_c=_float_state(self.hass, consumer.internal_probe),
+                room_c=_float_state(self.hass, consumer.room_probe),
+            )
+
+
+def _service(command: Command) -> str:
+    return SERVICE_TURN_ON if command.action is Action.TURN_ON else SERVICE_TURN_OFF

@@ -34,6 +34,9 @@ _STATIC_REGISTERED = f"{DOMAIN}_static_registered"
 def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_reorder)
+    websocket_api.async_register_command(hass, ws_set_automatic)
+    websocket_api.async_register_command(hass, ws_log_days)
+    websocket_api.async_register_command(hass, ws_log_day)
 
 
 async def async_register_panel(hass: HomeAssistant) -> None:
@@ -93,7 +96,8 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
                 "area": area.name if area else None,
                 "state": engine.load_state(consumer.id).value,
                 "mode": engine.mode(consumer.id).value,
-                "relay_on": consumer.id in engine.relays_on,
+                "relay_on": manager.relay_on(consumer.id),
+                "wanted_on": manager.relay_wanted_on(consumer.id),
                 "nominal_power_w": consumer.nominal_power_w,
                 "power_w": manager.power(consumer),
                 "room_temp_c": manager.temperature(consumer.room_probe),
@@ -101,6 +105,7 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
             }
         )
     return {
+        "automatic": manager.automatic,
         "production_w": manager.production_w,
         "committed_power_w": engine.committed_power_w,
         "has_battery": manager.battery_sensor is not None,
@@ -159,3 +164,65 @@ def ws_reorder(
         connection.send_error(msg["id"], "invalid_order", str(err))
         return
     connection.send_result(msg["id"])
+
+
+def _not_loaded(connection: websocket_api.ActiveConnection, msg_id: int) -> None:
+    connection.send_error(msg_id, "not_loaded", "GausSolar is not running")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_automatic",
+        vol.Required("automatic"): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_automatic(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Automatic (GausSolar takes the relays) or Stop (all off, hands off)."""
+    manager = _manager(hass)
+    if manager is None:
+        _not_loaded(connection, msg["id"])
+        return
+    await manager.async_set_automatic(msg["automatic"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/log/days"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_log_days(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Days with a data log, newest first."""
+    manager = _manager(hass)
+    if manager is None:
+        _not_loaded(connection, msg["id"])
+        return
+    await manager.log.async_flush()
+    connection.send_result(msg["id"], {"days": await manager.log.async_days()})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/log/day", vol.Required("day"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_log_day(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The CSV of one day (YYYY-MM-DD)."""
+    manager = _manager(hass)
+    if manager is None:
+        _not_loaded(connection, msg["id"])
+        return
+    await manager.log.async_flush()
+    content = await manager.log.async_read(msg["day"])
+    if content is None:
+        connection.send_error(msg["id"], "not_found", "No log for that day")
+        return
+    connection.send_result(
+        msg["id"], {"filename": f"gaussolar-{msg['day']}.csv", "content": content}
+    )

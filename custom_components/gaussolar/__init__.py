@@ -14,7 +14,13 @@ from .energy import async_remove_all, async_sync
 from .manager import GausSolarManager
 from .panel import async_register_panel, async_register_websocket, async_remove_panel
 
-PLATFORMS = [Platform.BINARY_SENSOR, Platform.CLIMATE, Platform.SELECT, Platform.SENSOR]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.CLIMATE,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 type GausSolarConfigEntry = ConfigEntry[GausSolarManager]
 
