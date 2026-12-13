@@ -14,7 +14,7 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/DioxCorp/gaussolar/issues",
   "requirements": [],
-  "version": "0.1.0b2",
+  "version": "0.1.0b3",
   "after_dependencies": [
     "energy",
     "frontend",
