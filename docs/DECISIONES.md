@@ -108,7 +108,7 @@ Los desplegables ocultan lo que no se puede elegir: los relés de otros consumid
 | Umbral de la regla de 1/10 | Porcentaje | No se pide en el alta | Se guarda con el 10 % por defecto y se podrá personalizar desde el panel. Al editar el consumidor se conserva el valor que tenga. |
 | Temperatura ambiente máxima | Número (°C) | No se pide en el alta | Solo acumuladores y solo en Carga. Se guarda con 23 °C por defecto y se cambia como objetivo del termostato del acumulador. Una carga resistiva (por ejemplo, un termo) no la tiene. |
 
-La prioridad no se escribe a mano: sale del orden en el panel de prioridades. Mientras no exista el panel, la prioridad es el orden de alta: el primer consumidor añadido es el de más prioridad.
+La prioridad no se escribe a mano: sale del orden en el panel de prioridades de GausSolar (arrastrando o con flechas, y pulsando Guardar). El nuevo orden se aplica al momento, sin apagar nada: lo que está encendido sigue encendido y, si cambia el siguiente en la lista, su espera de 10 minutos empieza de nuevo. El orden se guarda y se conserva tras un reinicio. Un consumidor nuevo entra al final de la lista; mientras no se ordene, la prioridad es el orden de alta.
 
 ## Tipos de carga (qué se define en cada instancia)
 
