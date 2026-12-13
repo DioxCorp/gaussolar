@@ -157,6 +157,7 @@ const STYLE = `
   border-bottom: 1px solid var(--app-header-border-bottom, var(--gs-border));
   box-sizing: border-box; font-size: 20px;
 }
+.toolbar .logo { width: 32px; height: 32px; margin-left: 4px; }
 .toolbar .name { margin-left: 8px; }
 main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 20px; }
 header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
@@ -255,6 +256,12 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// The logo follows Home Assistant's light or dark theme.
+function logoUrl(hass) {
+  const dark = !!(hass && hass.themes && hass.themes.darkMode);
+  return "/gaussolar_static/logo-" + (dark ? "dark" : "light") + ".svg";
+}
+
 function chip(state, t) {
   const color = STATE_COLORS[state] || STATE_COLORS.off;
   const node = el("span", { class: "chip" }, t.states[state] || state);
@@ -287,6 +294,7 @@ class GausSolarPanel extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
+    if (this._logo) this._logo.src = logoUrl(hass);
     if (first) this._subscribe();
   }
 
@@ -381,7 +389,8 @@ class GausSolarPanel extends HTMLElement {
     this._menu = document.createElement("ha-menu-button");
     this._menu.hass = this._hass;
     this._menu.narrow = this._narrow;
-    root.append(el("div", { class: "toolbar" }, this._menu, el("span", { class: "name" }, "GausSolar")));
+    this._logo = el("img", { class: "logo", src: logoUrl(this._hass), alt: "" });
+    root.append(el("div", { class: "toolbar" }, this._menu, this._logo, el("span", { class: "name" }, "GausSolar")));
 
     const main = el("main");
     root.append(main);
