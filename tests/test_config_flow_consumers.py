@@ -465,50 +465,85 @@ def fake_relay(hass: HomeAssistant, monkeypatch):
     return draw
 
 
-async def measure(hass, result):
+async def start_measuring(hass, entry, name, device_id, *, source="user", subentry_id=None):
+    """Step 1 with "Measure the power now", through the progress screen."""
+    if source == "user":
+        result = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_CONSUMER),
+            context={"source": config_entries.SOURCE_USER},
+        )
+    else:
+        result = await entry.start_subentry_reconfigure_flow(hass, subentry_id)
     result = await step(
         hass, result,
-        {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_MEASURE: True},
+        {CONF_KIND: RESISTIVE, CONF_NAME: name, CONF_DEVICE: device_id, CONF_MEASURE: True},
     )
     while result["type"] is FlowResultType.SHOW_PROGRESS:
         await hass.async_block_till_done()
-        result = await step(hass, result, None)
+        # The frontend may send anything here: it is not a submitted form.
+        result = await step(hass, result, {})
     return result
 
 
-async def test_measure_shows_the_real_power_and_puts_the_relay_back(
-    hass, entry, devices, fake_relay
+@pytest.mark.parametrize(("draw", "proposed"), [("1532", 1600), ("1500", 1500), ("901", 1000)])
+async def test_measure_in_step_1_prefills_the_power_rounded_up(
+    hass, entry, devices, fake_relay, draw, proposed
 ):
-    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
-    result = await measure(hass, result)
-    assert result["step_id"] == "measured"
-    assert result["description_placeholders"]["watts"] == "1532"
-    assert hass.states.get("switch.boiler").state == "off"
-    # Back to the form, with what was typed; the value is not filled in.
-    result = await step(hass, result, {})
-    assert result["step_id"] == "appliance"
+    fake_relay["w"] = draw
+    result = await start_measuring(hass, entry, "Termo", devices["boiler"])
+    assert result["step_id"] == "appliance_measured"
+    assert result["errors"] == {}
+    assert result["description_placeholders"]["watts"] == draw
+    assert result["description_placeholders"]["proposed"] == str(proposed)
     assert suggested(result, CONF_SWITCH) == "switch.boiler"
-    assert suggested(result, CONF_NOMINAL_POWER_W) is None
+    assert suggested(result, CONF_POWER_SENSOR) == "sensor.boiler_power"
+    assert suggested(result, CONF_NOMINAL_POWER_W) == proposed
+    assert hass.states.get("switch.boiler").state == "off"
+    # Nothing is saved until the form is sent; the value can be changed.
+    assert "Termo" not in consumers(entry)
     result = await step(
         hass, result,
-        {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_NOMINAL_POWER_W: 1530},
+        {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_NOMINAL_POWER_W: 1700},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert CONF_MEASURE not in consumers(entry)["Termo"]
+    saved = consumers(entry)["Termo"]
+    assert saved[CONF_NOMINAL_POWER_W] == 1700
+    assert CONF_MEASURE not in saved
 
 
 async def test_measure_without_consumption_warns(hass, entry, devices, fake_relay):
     fake_relay["w"] = "3"  # Already hot: its thermostat has cut it.
-    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
-    result = await measure(hass, result)
+    result = await start_measuring(hass, entry, "Termo", devices["boiler"])
     assert result["step_id"] == "appliance"
     assert result["errors"] == {"base": "no_consumption"}
+    assert suggested(result, CONF_SWITCH) == "switch.boiler"
+    assert suggested(result, CONF_NOMINAL_POWER_W) is None
     assert hass.states.get("switch.boiler").state == "off"
 
 
-async def test_measure_needs_a_meter_and_power_is_needed_without_it(hass, entry, devices):
-    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
-    result = await step(hass, result, {CONF_SWITCH: "switch.boiler", CONF_MEASURE: True})
-    assert result["errors"] == {CONF_POWER_SENSOR: "measure_needs_meter"}
+async def test_measure_needs_relay_and_meter(hass, entry, devices):
+    er.async_get(hass).async_remove("sensor.boiler_power")
+    hass.states.async_remove("sensor.boiler_power")
+    result = await start_measuring(hass, entry, "Termo", devices["boiler"])
+    assert result["step_id"] == "appliance"
+    assert result["errors"] == {"base": "measure_not_possible"}
     result = await step(hass, result, {CONF_SWITCH: "switch.boiler"})
     assert result["errors"] == {CONF_NOMINAL_POWER_W: "nominal_power_required"}
+
+
+async def test_measure_when_editing_uses_the_stored_relay_and_meter(
+    hass, entry, devices, fake_relay
+):
+    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_NOMINAL_POWER_W: 900},
+    )
+    subentry_id = next(
+        sid for sid, sub in entry.subentries.items() if sub.title == "Termo"
+    )
+    result = await start_measuring(
+        hass, entry, "Termo", devices["boiler"], source="reconfigure", subentry_id=subentry_id
+    )
+    assert result["step_id"] == "appliance_measured"
+    assert suggested(result, CONF_NOMINAL_POWER_W) == 1600

@@ -57,13 +57,15 @@
             "kind": "¿Qué quieres dar de alta?",
             "name": "Nombre",
             "area": "Zona (opcional)",
-            "device_id": "Aparato"
+            "device_id": "Aparato",
+            "measure": "Medir la potencia ahora"
           },
           "data_description": {
             "kind": "Carga resistiva: termo o radiador que solo se enciende, se apaga y se mide. Acumulador: radiador de acumulación, que puede tener sonda interna para templarlo. Los aires acondicionados llegarán en una fase posterior.",
             "name": "Por ejemplo, «Radiador 3».",
             "area": "Para ordenar y agrupar en el panel.",
-            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly. En el paso siguiente se proponen su relé y su medidor."
+            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly. En el paso siguiente se proponen su relé y su medidor.",
+            "measure": "Enciende unos 20 segundos el relé del aparato, mide su consumo real y en el paso siguiente propone la potencia nominal, redondeada al alza a la centena (1532 W → 1600 W). Después deja el relé como estaba. Hace falta que el aparato tenga medidor de consumo."
           }
         },
         "reconfigure": {
@@ -73,13 +75,15 @@
             "kind": "¿Qué quieres dar de alta?",
             "name": "Nombre",
             "area": "Zona (opcional)",
-            "device_id": "Aparato"
+            "device_id": "Aparato",
+            "measure": "Medir la potencia ahora"
           },
           "data_description": {
             "kind": "Carga resistiva: termo o radiador que solo se enciende, se apaga y se mide. Acumulador: radiador de acumulación, que puede tener sonda interna para templarlo. Los aires acondicionados llegarán en una fase posterior.",
             "name": "Por ejemplo, «Radiador 3».",
             "area": "Para ordenar y agrupar en el panel.",
-            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly. En el paso siguiente se proponen su relé y su medidor."
+            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly. En el paso siguiente se proponen su relé y su medidor.",
+            "measure": "Enciende unos 20 segundos el relé del aparato, mide su consumo real y en el paso siguiente propone la potencia nominal, redondeada al alza a la centena (1532 W → 1600 W). Después deja el relé como estaba. Hace falta que el aparato tenga medidor de consumo."
           }
         },
         "appliance": {
@@ -89,15 +93,29 @@
             "switch": "Qué lo enciende (relé)",
             "power_sensor": "Medidor de consumo",
             "nominal_power_w": "Potencia nominal",
-            "energy_parent": "Incluido en (Energía)",
-            "measure": "Medir la potencia ahora"
+            "energy_parent": "Incluido en (Energía)"
           },
           "data_description": {
             "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
             "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Se puede compartir entre consumidores.",
             "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido.",
-            "energy_parent": "Opcional, y casi siempre vacío. Solo si otro medidor más grande ya mide este consumidor junto con otros (por ejemplo, el medidor de una planta) y ese medidor está en Energía → Dispositivos individuales: elígelo aquí para que no se cuente dos veces. No elijas el contador del propio consumidor.",
-            "measure": "Enciende el relé unos 20 segundos, mide el consumo real con el medidor y te lo enseña para que escribas la potencia nominal. Después deja el relé como estaba."
+            "energy_parent": "Opcional, y casi siempre vacío. Solo si otro medidor más grande ya mide este consumidor junto con otros (por ejemplo, el medidor de una planta) y ese medidor está en Energía → Dispositivos individuales: elígelo aquí para que no se cuente dos veces. No elijas el contador del propio consumidor."
+          }
+        },
+        "appliance_measured": {
+          "title": "Relé, medidor y potencia",
+          "description": "Datos de «{name}». Medido: **{watts} W**; se propone una potencia nominal de **{proposed} W**. Puedes cambiarla antes de enviar.",
+          "data": {
+            "switch": "Qué lo enciende (relé)",
+            "power_sensor": "Medidor de consumo",
+            "nominal_power_w": "Potencia nominal",
+            "energy_parent": "Incluido en (Energía)"
+          },
+          "data_description": {
+            "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
+            "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Se puede compartir entre consumidores.",
+            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido.",
+            "energy_parent": "Opcional, y casi siempre vacío. Solo si otro medidor más grande ya mide este consumidor junto con otros (por ejemplo, el medidor de una planta) y ese medidor está en Energía → Dispositivos individuales: elígelo aquí para que no se cuente dos veces. No elijas el contador del propio consumidor."
           }
         },
         "internal_probe": {
@@ -119,10 +137,6 @@
           "data_description": {
             "room_temp_sensor": "Se muestra en el termostato de la habitación junto a la consigna (23 °C por defecto). Se puede compartir con otros consumidores. No aparecen las sondas internas."
           }
-        },
-        "measured": {
-          "title": "Potencia medida",
-          "description": "«{name}» ha consumido **{watts} W** con el relé encendido. Pulsa Enviar para volver y escribir la potencia nominal (por ejemplo, este valor redondeado)."
         }
       },
       "error": {
@@ -138,8 +152,8 @@
         "invalid_temperature_unit": "La sonda debe medir en °C.",
         "parent_is_own_counter": "Ese es el contador del propio consumidor. Deja este campo vacío salvo que otro medidor (por ejemplo, el de una planta) lo incluya.",
         "no_consumption": "No ha consumido al encender el relé: puede que ya esté caliente (su termostato lo tiene cortado) o que el medidor no responda. Prueba cuando esté frío. No se ha cambiado nada.",
-        "measure_needs_meter": "Para medir la potencia hace falta un medidor de consumo.",
-        "nominal_power_required": "Escribe la potencia nominal, o marca «Medir la potencia ahora» para conocerla."
+        "nominal_power_required": "Escribe la potencia nominal, o marca «Medir la potencia ahora» para conocerla.",
+        "measure_not_possible": "No se ha podido medir: el aparato no tiene un relé libre y un medidor de consumo. Escribe la potencia nominal a mano."
       },
       "progress": {
         "measuring": "Midiendo el consumo de «{name}»: el relé está encendido unos 20 segundos…"
