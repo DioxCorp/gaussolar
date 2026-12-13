@@ -369,6 +369,22 @@ class Engine:
             candidate += timedelta(days=1)
         return candidate
 
+    @property
+    def discharged_load_ids(self) -> frozenset[str]:
+        """Loads finished until the next cycle reset (to persist them)."""
+        return frozenset(self._discharged)
+
+    def restore_discharged(self, load_ids: Iterable[str]) -> None:
+        """Mark loads as DISCHARGED again after a restart.
+
+        The caller only restores them if the cycle reset that was due when
+        they were saved has not passed yet. Unknown ids are ignored (the
+        consumer may have been deleted meanwhile); loads ON are left alone.
+        """
+        for load_id in load_ids:
+            if load_id in self._by_id and load_id not in self._on:
+                self._discharged.add(load_id)
+
     def reset_cycle(self) -> None:
         """Start a new cycle: DISCHARGED loads go back to WAITING.
 

@@ -48,6 +48,8 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 - **Ejemplo** (consumo base de 900 W, radiadores de 1600 W): el primer radiador arranca con producción ≥ 900 + 2000 = 2900 W. El segundo arranca con ≥ 900 + 1600 + 2000 = 4500 W. Un sistema de peldaños fijos de 2000 W habría arrancado el segundo a 4900 W.
 - **STOP y RESET:** se mantienen como seguridad. STOP deja de dar órdenes a los automatismos: lo que esté encendido sigue encendido, no arranca ninguna carga nueva mientras STOP esté activo, y al quitarlo se reanuda el funcionamiento normal. RESET reinicia el ciclo y el estado interno al instante, sin reiniciar nada externo.
 - **Robustez:** estado guardado en disco, órdenes idempotentes, un único árbitro que gobierna cada relé (sin flujos que compitan), límite de frecuencia de órdenes por relé y comprobación del estado real tras cada orden. El motor recibe la hora desde fuera, para poder simular el paso del tiempo en los tests.
+- **Al arrancar o recargar GausSolar** (reinicio de Home Assistant, o al añadir o editar un consumidor): se apagan los relés de los consumidores que estén encendidos y todos empiezan de nuevo en En espera, con su espera de 10 minutos. Se guarda en disco qué consumidores estaban en **Descarga**, y siguen en Descarga hasta el reinicio de ciclo que tocaba cuando se guardaron; así no se vuelve a encender un radiador que ya estaba lleno.
+- **GausSolar manda sobre sus relés:** si alguien enciende o apaga a mano el relé de un consumidor, GausSolar lo vuelve a poner como había decidido, como mucho una vez por minuto por relé. El uso manual llegará con el modo Forzado.
 
 ## Modelo de datos
 
