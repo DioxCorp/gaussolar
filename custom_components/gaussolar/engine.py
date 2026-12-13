@@ -11,7 +11,10 @@ Implemented so far: data model, the start rule (margin, 10-minute hold that
 tolerates short dips, strict priority, P_nom reservation) and shutdown
 (staggered LIFO on low production, everything off after a long loss of the
 production reading), the 1/10 cutoff, the Templar target and loads with an
-invalid reading (NO_READING).
+invalid reading (NO_READING), and the daily cycle reset.
+
+Times are naive local datetimes (the HA glue passes local time), so the
+cycle reset happens at the configured wall-clock time.
 """
 
 from __future__ import annotations
@@ -276,6 +279,8 @@ class Engine:
         self._shortfall_since: datetime | None = None
         # Since when the production reading is unavailable.
         self._unavailable_since: datetime | None = None
+        # Next daily cycle reset; set on the first evaluation.
+        self._next_reset: datetime | None = None
 
     # -- read-only views ---------------------------------------------------
 
@@ -335,7 +340,29 @@ class Engine:
                 deadlines.append(self._below_since[load_id] + config.cutoff_hold)
             elif load_id not in self._past_grace:
                 deadlines.append(self._on_since[load_id] + config.cutoff_grace)
+        if self._next_reset is not None and self._discharged:
+            deadlines.append(self._next_reset)
         return min(deadlines, default=None)
+
+    @property
+    def next_reset(self) -> datetime | None:
+        """Next scheduled cycle reset (None before the first evaluation)."""
+        return self._next_reset
+
+    def next_reset_after(self, moment: datetime) -> datetime:
+        """First cycle reset strictly after ``moment``."""
+        candidate = datetime.combine(moment.date(), self._config.cycle_reset_time)
+        if candidate <= moment:
+            candidate += timedelta(days=1)
+        return candidate
+
+    def reset_cycle(self) -> None:
+        """Start a new cycle: DISCHARGED loads go back to WAITING.
+
+        Runs by itself at ``cycle_reset_time`` and can be called by hand.
+        Loads ON or NO_READING are left as they are.
+        """
+        self._discharged.clear()
 
     # -- decisions -----------------------------------------------------------
 
@@ -356,6 +383,11 @@ class Engine:
         rule. A load is never started in a call that switches one off.
         """
         readings = readings or {}
+        if self._next_reset is None:
+            self._next_reset = self.next_reset_after(now)
+        elif now >= self._next_reset:
+            self.reset_cycle()
+            self._next_reset = self.next_reset_after(now)
         commands = self._check_loads(now, readings)
         if commands:
             return commands
