@@ -137,6 +137,17 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .power { font-size: 14px; font-weight: 500; width: 72px; text-align: right; }
 .arrows { display: flex; gap: 2px; }
+.meta { display: contents; }
+@media (max-width: 640px) {
+  li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 6px; align-items: center; padding: 8px 4px; }
+  .handle { grid-column: 1; grid-row: 1 / span 2; }
+  .pos { grid-column: 2; grid-row: 1 / span 2; width: 32px; height: 32px; }
+  .who { grid-column: 3; grid-row: 1; }
+  .meta { display: flex; align-items: center; gap: 10px; grid-column: 3; grid-row: 2; }
+  .power { width: auto; text-align: left; }
+  .arrows { grid-column: 4; grid-row: 1 / span 2; flex-direction: column; gap: 0; }
+  .icon { width: 40px; height: 40px; }
+}
 .icon { width: 44px; height: 44px; border: none; background: transparent; border-radius: 50%; color: var(--primary-text-color, #e1e1e1); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .icon:hover:not(:disabled) { background: rgba(127, 127, 127, 0.16); }
 .icon:disabled { opacity: 0.25; cursor: default; }
@@ -365,8 +376,7 @@ class GausSolarPanel extends HTMLElement {
       el("span", { class: "handle", html: ICON_DRAG }),
       el("div", { class: "pos" }, String(index + 1)),
       el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail" }, parts.join(" · "))),
-      chip(c.state, t),
-      el("div", { class: "power" }, watts(c.power_w)),
+      el("div", { class: "meta" }, chip(c.state, t), el("div", { class: "power" }, watts(c.power_w))),
       el(
         "div",
         { class: "arrows" },
