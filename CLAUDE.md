@@ -18,7 +18,7 @@ Public Home Assistant custom integration (HACS): solar surplus load manager. Dom
 - Invalid/unavailable sensors are never treated as "cold" or zero; the load stops and the turn passes.
 
 ## Workflow
-- Work on a branch, open a PR to `main`; the user's brother reviews. Never push to `main` directly.
+- Work on a branch and open a PR to `main`; never push to `main` directly. No separate reviewer: once tests pass, merge the PR yourself when the user (the owner) has asked for or approved the change. Do not request reviews.
 - Small commits. Run `pytest` before every PR.
 - Test HA: `docker compose up -d` (HA 2026.12.2, isolated from production). Never touch the production HA.
 
