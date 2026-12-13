@@ -1,13 +1,22 @@
 {
   "domain": "gaussolar",
   "name": "GausSolar",
-  "codeowners": ["@DioxCorp"],
+  "codeowners": [
+    "@DioxCorp"
+  ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "http",
+    "websocket_api"
+  ],
   "documentation": "https://github.com/DioxCorp/gaussolar",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/DioxCorp/gaussolar/issues",
   "requirements": [],
-  "version": "0.0.1"
+  "version": "0.0.1",
+  "after_dependencies": [
+    "frontend",
+    "panel_custom"
+  ]
 }

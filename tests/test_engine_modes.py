@@ -209,3 +209,42 @@ def test_restore_modes_sends_nothing_and_reports_relays():
     assert e.modes == {"radiator_1": Mode.FORCED, "radiator_2": Mode.OFF}
     assert e.relays_on == {"radiator_1"}
     assert e.evaluate(T0, 0) == []
+
+
+# -- priority order ------------------------------------------------------------
+
+
+def test_reorder_changes_who_starts_first():
+    e = engine()
+    assert e.priority_order == ("radiator_1", "radiator_2")
+    e.reorder(["radiator_2", "radiator_1"])
+    assert e.priority_order == ("radiator_2", "radiator_1")
+    e.evaluate(T0, PLENTY)
+    assert e.evaluate(T0 + m(10), PLENTY) == [on("radiator_2")]
+
+
+def test_reorder_restarts_the_countdown_when_the_next_load_changes():
+    e = engine()
+    e.evaluate(T0, PLENTY)
+    e.evaluate(T0 + m(9), PLENTY)
+    e.reorder(["radiator_2", "radiator_1"])
+    assert e.evaluate(T0 + m(10), PLENTY) == []
+    assert e.evaluate(T0 + m(19), PLENTY) == []
+    assert e.evaluate(T0 + m(20), PLENTY) == [on("radiator_2")]
+
+
+def test_reorder_keeps_loads_on():
+    e = engine()
+    e.evaluate(T0, PLENTY)
+    assert e.evaluate(T0 + m(10), PLENTY) == [on("radiator_1")]
+    e.reorder(["radiator_2", "radiator_1"])
+    assert e.active_load_ids == ("radiator_1",)
+
+
+def test_reorder_must_name_every_load_once():
+    import pytest
+
+    e = engine()
+    for bad in (["radiator_1"], ["radiator_1", "radiator_1"], ["radiator_1", "x"]):
+        with pytest.raises(ValueError):
+            e.reorder(bad)

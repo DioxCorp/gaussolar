@@ -5,14 +5,25 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
 from .manager import GausSolarManager
+from .panel import async_register_panel, async_register_websocket, async_remove_panel
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.CLIMATE, Platform.SELECT, Platform.SENSOR]
 
 type GausSolarConfigEntry = ConfigEntry[GausSolarManager]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Websocket commands of the GausSolar panel (once per Home Assistant)."""
+    async_register_websocket(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: GausSolarConfigEntry) -> bool:
@@ -22,6 +33,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: GausSolarConfigEntry) ->
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _place_in_rooms(hass, manager)
     await manager.async_start()
+    await async_register_panel(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
@@ -51,4 +63,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: GausSolarConfigEntry) -
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_stop()
+        async_remove_panel(hass)
     return unloaded

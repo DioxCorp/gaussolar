@@ -9,7 +9,8 @@ On start every managed relay that is ON is switched off and loads start
 again from WAITING, except those saved as DISCHARGED before the restart
 (until the cycle reset that was due when they were saved). Manual modes
 (Forced, Off) are kept the same way; Forced relays are switched on again.
-The thermostat target of each storage heater is kept for good.
+The thermostat target of each storage heater and the priority order (set
+in the GausSolar panel) are kept for good.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from homeassistant.const import (
     STATE_ON,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_track_point_in_time,
     async_track_state_change_event,
@@ -77,6 +79,8 @@ STORAGE_VERSION = 1
 # The arbiter re-sends a relay order at most this often per relay.
 ENFORCE_INTERVAL = timedelta(minutes=1)
 HEARTBEAT = timedelta(minutes=1)
+# Sent after every change, for the panel (survives a reload of the entry).
+SIGNAL_UPDATE = f"{DOMAIN}_update"
 
 
 def _float_state(hass: HomeAssistant, entity_id: str | None) -> float | None:
@@ -141,7 +145,8 @@ class GausSolarManager:
         data = entry.data
         self.production_sensors: list[str] = list(data[CONF_PRODUCTION_SENSORS])
         self.battery_sensor: str | None = data.get(CONF_BATTERY_SENSOR)
-        # Priority: order in which consumers were added (until the panel).
+        # Priority: order in which consumers were added, until it is changed
+        # in the panel (restored in _restore; new consumers go last).
         self.consumers: list[Consumer] = [
             Consumer(sub.subentry_id, sub.title, dict(sub.data))
             for sub in entry.subentries.values()
@@ -182,9 +187,14 @@ class GausSolarManager:
         await self._restore()
         forced = self.engine.relays_on
         for consumer in self.consumers:
-            if consumer.id not in forced and self._relay_state(consumer) == STATE_ON:
+            relay = self._relay_state(consumer)
+            if consumer.id not in forced and relay == STATE_ON:
                 _LOGGER.info("Start: switching off %s (%s)", consumer.name, consumer.switch)
                 await self._call(consumer, SERVICE_TURN_OFF)
+            elif consumer.id in forced and relay == STATE_OFF:
+                _LOGGER.info("Start: %s is Forced, switching on (%s)", consumer.name, consumer.switch)
+                self._last_enforced[consumer.id] = dt_util.now()
+                await self._call(consumer, SERVICE_TURN_ON)
         watched = set(self.production_sensors)
         if self.battery_sensor:
             watched.add(self.battery_sensor)
@@ -221,6 +231,10 @@ class GausSolarManager:
         if not saved:
             return
         ids = {c.id for c in self.consumers}
+        saved_order = [i for i in saved.get("order", []) if i in ids]
+        if saved_order:
+            rest = [c.id for c in self.consumers if c.id not in saved_order]
+            self._apply_order(saved_order + rest)
         self.targets = {
             k: float(v) for k, v in saved.get("targets", {}).items() if k in ids
         }
@@ -253,6 +267,7 @@ class GausSolarManager:
                     _aware(next_reset).isoformat() if next_reset else None
                 ),
                 "targets": dict(sorted(self.targets.items())),
+                "order": list(self.engine.priority_order),
             }
         )
 
@@ -306,8 +321,13 @@ class GausSolarManager:
             or self.engine.modes != self._saved_modes
         ):
             self.hass.async_create_task(self._save())
+        self._notify()
+
+    @callback
+    def _notify(self) -> None:
         for listener in self._listeners:
             listener()
+        async_dispatcher_send(self.hass, SIGNAL_UPDATE)
 
     def _schedule(self) -> None:
         if self._timer:
@@ -388,6 +408,16 @@ class GausSolarManager:
     def temperature(self, entity_id: str | None) -> float | None:
         return _float_state(self.hass, entity_id)
 
+    def power(self, consumer: Consumer) -> float | None:
+        """Measured power in W (None without a meter or a valid reading)."""
+        if not consumer.power_sensor:
+            return None
+        return to_watts(_power_reading(self.hass, consumer.power_sensor))
+
+    @property
+    def low_battery_max_loads(self) -> int:
+        return self.engine.config.low_battery_max_loads
+
     def target_of(self, consumer: Consumer) -> float:
         return self.targets.get(consumer.id, consumer.max_room_temp_c)
 
@@ -403,10 +433,22 @@ class GausSolarManager:
         self._schedule()
         self._after_change()
 
+    def _apply_order(self, order: list[str]) -> None:
+        self.engine.reorder(order)
+        by_id = {c.id: c for c in self.consumers}
+        self.consumers = [by_id[i] for i in order]
+
+    @callback
+    def reorder(self, order: list[str]) -> None:
+        """New priority order from the panel (raises ValueError if invalid)."""
+        self._apply_order(list(order))
+        _LOGGER.info("New priority order: %s", ", ".join(c.name for c in self.consumers))
+        self.hass.async_create_task(self._save())
+        self._evaluate()
+
     @callback
     def set_target(self, consumer_id: str, target_c: float) -> None:
         """Thermostat target of a storage heater (room maximum)."""
         self.targets[consumer_id] = target_c
         self.hass.async_create_task(self._save())
-        for listener in self._listeners:
-            listener()
+        self._notify()

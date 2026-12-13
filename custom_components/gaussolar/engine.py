@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from enum import Enum
 
@@ -395,6 +395,10 @@ class Engine:
         return min(deadlines, default=None)
 
     @property
+    def config(self) -> GlobalConfig:
+        return self._config
+
+    @property
     def battery_low(self) -> bool:
         """Low-battery limit in force (as of the last evaluation)."""
         return self._battery_low
@@ -415,6 +419,28 @@ class Engine:
     def discharged_load_ids(self) -> frozenset[str]:
         """Loads finished until the next cycle reset (to persist them)."""
         return frozenset(self._discharged)
+
+    @property
+    def priority_order(self) -> tuple[str, ...]:
+        """Load ids, highest priority first."""
+        return tuple(load.load_id for load in self._loads)
+
+    def reorder(self, load_ids: Sequence[str]) -> None:
+        """New priority order (highest first), applied at once.
+
+        Must name every load exactly once. Loads ON stay ON; the start
+        countdown starts over if the next load in line changes.
+        """
+        if sorted(load_ids) != sorted(self._by_id):
+            raise ValueError("the new order must list every load exactly once")
+        self._loads = [
+            replace(self._by_id[load_id], priority=n)
+            for n, load_id in enumerate(load_ids)
+        ]
+        self._by_id = {load.load_id: load for load in self._loads}
+        candidate = self.next_candidate()
+        if candidate is None or candidate.load_id != self._candidate_id:
+            self._reset_start_timer()
 
     def restore_discharged(self, load_ids: Iterable[str]) -> None:
         """Mark loads as DISCHARGED again after a restart.

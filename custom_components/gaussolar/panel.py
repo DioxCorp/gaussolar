@@ -1,0 +1,161 @@
+"""The GausSolar panel in the sidebar (admins only) and its websocket API.
+
+The panel is a plain web component served from ``frontend/`` (no build step,
+no third-party cards). It subscribes to ``gaussolar/subscribe`` for a live
+snapshot and saves the priority order with ``gaussolar/reorder``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+from .const import DOMAIN
+from .manager import SIGNAL_UPDATE, GausSolarManager
+
+PANEL_URL_PATH = DOMAIN
+PANEL_COMPONENT = "gaussolar-panel"
+STATIC_URL = f"/{DOMAIN}_static"
+FRONTEND_DIR = Path(__file__).parent / "frontend"
+PANEL_FILE = "gaussolar-panel.js"
+_STATIC_REGISTERED = f"{DOMAIN}_static_registered"
+
+
+@callback
+def async_register_websocket(hass: HomeAssistant) -> None:
+    websocket_api.async_register_command(hass, ws_subscribe)
+    websocket_api.async_register_command(hass, ws_reorder)
+
+
+async def async_register_panel(hass: HomeAssistant) -> None:
+    """Add the sidebar panel. Needs the frontend (always there in a real HA)."""
+    if "frontend" not in hass.config.components:
+        return
+    # Imported here: the frontend is not loaded in every environment.
+    from homeassistant.components import panel_custom
+    from homeassistant.components.http import StaticPathConfig
+
+    if not hass.data.get(_STATIC_REGISTERED):
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=False)]
+        )
+        hass.data[_STATIC_REGISTERED] = True
+    source = await hass.async_add_executor_job((FRONTEND_DIR / PANEL_FILE).read_bytes)
+    version = hashlib.sha256(source).hexdigest()[:12]
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path=PANEL_URL_PATH,
+        webcomponent_name=PANEL_COMPONENT,
+        sidebar_title="GausSolar",
+        sidebar_icon="mdi:solar-power-variant",
+        module_url=f"{STATIC_URL}/{PANEL_FILE}?v={version}",
+        require_admin=True,
+    )
+
+
+@callback
+def async_remove_panel(hass: HomeAssistant) -> None:
+    if "frontend" not in hass.config.components:
+        return
+    from homeassistant.components import frontend
+
+    frontend.async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
+
+
+def _manager(hass: HomeAssistant) -> GausSolarManager | None:
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is ConfigEntryState.LOADED:
+            return entry.runtime_data
+    return None
+
+
+def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
+    """Everything the panel shows, consumers in priority order."""
+    engine = manager.engine
+    areas = ar.async_get(hass)
+    consumers = []
+    for consumer in manager.consumers:
+        area = areas.async_get_area(consumer.area_id) if consumer.area_id else None
+        consumers.append(
+            {
+                "id": consumer.id,
+                "name": consumer.name,
+                "kind": consumer.kind,
+                "area": area.name if area else None,
+                "state": engine.load_state(consumer.id).value,
+                "mode": engine.mode(consumer.id).value,
+                "relay_on": consumer.id in engine.relays_on,
+                "nominal_power_w": consumer.nominal_power_w,
+                "power_w": manager.power(consumer),
+                "room_temp_c": manager.temperature(consumer.room_probe),
+                "internal_temp_c": manager.temperature(consumer.internal_probe),
+            }
+        )
+    return {
+        "production_w": manager.production_w,
+        "committed_power_w": engine.committed_power_w,
+        "has_battery": manager.battery_sensor is not None,
+        "battery_pct": manager.temperature(manager.battery_sensor),
+        "battery_low": engine.battery_low,
+        "low_battery_max_loads": manager.low_battery_max_loads,
+        "consumers": consumers,
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
+@websocket_api.require_admin
+@callback
+def ws_subscribe(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Send a snapshot now and after every change (also across reloads)."""
+    if _manager(hass) is None:
+        connection.send_error(msg["id"], "not_loaded", "GausSolar is not running")
+        return
+
+    @callback
+    def send() -> None:
+        manager = _manager(hass)
+        if manager is not None:
+            connection.send_message(
+                websocket_api.event_message(msg["id"], snapshot(hass, manager))
+            )
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(
+        hass, SIGNAL_UPDATE, send
+    )
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/reorder",
+        vol.Required("order"): [str],
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_reorder(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Save a new priority order (highest first)."""
+    manager = _manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "GausSolar is not running")
+        return
+    try:
+        manager.reorder(msg["order"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_order", str(err))
+        return
+    connection.send_result(msg["id"])
