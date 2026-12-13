@@ -11,7 +11,8 @@ Implemented so far: data model, the start rule (margin, 10-minute hold that
 tolerates short dips, strict priority, P_nom reservation) and shutdown
 (staggered LIFO on low production, everything off after a long loss of the
 production reading), the 1/10 cutoff, the Templar target and loads with an
-invalid reading (NO_READING), and the daily cycle reset.
+invalid reading (NO_READING), the daily cycle reset and the low-battery
+limit on simultaneous loads.
 
 Times are naive local datetimes (the HA glue passes local time), so the
 cycle reset happens at the configured wall-clock time.
@@ -113,6 +114,8 @@ class GlobalConfig:
     )
     battery_low_threshold_pct: float = DEFAULT_BATTERY_LOW_THRESHOLD_PCT
     low_battery_max_loads: int = DEFAULT_LOW_BATTERY_MAX_LOADS
+    # A battery state-of-charge sensor is configured (else no battery rules).
+    has_battery_sensor: bool = False
     cycle_reset_time: time = DEFAULT_CYCLE_RESET_TIME
     cutoff_grace: timedelta = DEFAULT_CUTOFF_GRACE
     cutoff_hold: timedelta = DEFAULT_CUTOFF_HOLD
@@ -281,6 +284,9 @@ class Engine:
         self._unavailable_since: datetime | None = None
         # Next daily cycle reset; set on the first evaluation.
         self._next_reset: datetime | None = None
+        # Low battery: current verdict, and since when there are too many ON.
+        self._battery_low = False
+        self._battery_shed_since: datetime | None = None
 
     # -- read-only views ---------------------------------------------------
 
@@ -340,9 +346,16 @@ class Engine:
                 deadlines.append(self._below_since[load_id] + config.cutoff_hold)
             elif load_id not in self._past_grace:
                 deadlines.append(self._on_since[load_id] + config.cutoff_grace)
+        if self._battery_shed_since is not None:
+            deadlines.append(self._battery_shed_since + config.stop_delay)
         if self._next_reset is not None and self._discharged:
             deadlines.append(self._next_reset)
         return min(deadlines, default=None)
+
+    @property
+    def battery_low(self) -> bool:
+        """Low-battery limit in force (as of the last evaluation)."""
+        return self._battery_low
 
     @property
     def next_reset(self) -> datetime | None:
@@ -371,16 +384,20 @@ class Engine:
         now: datetime,
         production_w: float | None,
         readings: Mapping[str, LoadReading] | None = None,
+        battery_pct: float | None = None,
     ) -> list[Command]:
         """Decide what to do now.
 
         ``production_w``: total production in W, None = unavailable.
         ``readings``: current readings of each load, by load id. A load that
         needs a reading and has none here counts as invalid.
+        ``battery_pct``: battery state of charge; None = unavailable (counts
+        as low when a battery sensor is configured).
 
         Per-load checks (invalid readings, Templar target, 1/10 rule) come
-        first; then shutdown for low or missing production; then the start
-        rule. A load is never started in a call that switches one off.
+        first; then the low-battery limit; then shutdown for low or missing
+        production; then the start rule. A load is never started in a call
+        that switches one off.
         """
         readings = readings or {}
         if self._next_reset is None:
@@ -391,6 +408,18 @@ class Engine:
         commands = self._check_loads(now, readings)
         if commands:
             return commands
+
+        # Low battery: shed down to the limit, last started first, one load
+        # per stop_delay.
+        self._battery_low = self._is_battery_low(battery_pct)
+        if self._battery_low and len(self._on) > self._config.low_battery_max_loads:
+            if self._battery_shed_since is None:
+                self._battery_shed_since = now
+            if now - self._battery_shed_since >= self._config.stop_delay:
+                self._battery_shed_since = now
+                return [self._turn_off_last()]
+        else:
+            self._battery_shed_since = None
 
         if production_w is None:
             self._shortfall_since = None
@@ -417,6 +446,18 @@ class Engine:
 
         self._shortfall_since = None
         return self._evaluate_start(now, production_w, readings)
+
+    def _is_battery_low(self, battery_pct: float | None) -> bool:
+        """Below the threshold, or configured but without a valid reading."""
+        if not self._config.has_battery_sensor:
+            return False
+        if (
+            battery_pct is None
+            or not math.isfinite(battery_pct)
+            or not 0 <= battery_pct <= 100
+        ):
+            return True
+        return battery_pct < self._config.battery_low_threshold_pct
 
     def _check_loads(
         self, now: datetime, readings: Mapping[str, LoadReading]
@@ -481,10 +522,14 @@ class Engine:
         below the threshold or unavailable) shorter than or equal to
         ``start_dip_tolerance`` is ignored: the count keeps running. A longer
         dip restarts the count. A load never starts while in a dip, nor while
-        one of its own readings is invalid.
+        one of its own readings is invalid. With low battery nothing starts
+        once the limit is reached, and the count only runs while it is not.
         """
         candidate = self.next_candidate()
-        if candidate is None:
+        if candidate is None or (
+            self._battery_low
+            and len(self._on) >= self._config.low_battery_max_loads
+        ):
             self._reset_start_timer()
             return []
 
