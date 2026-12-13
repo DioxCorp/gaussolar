@@ -15,8 +15,8 @@ const TEXT = {
     stopped: "Parado",
     automaticText: "GausSolar enciende y apaga los consumidores según el excedente.",
     stoppedText: "GausSolar no toca ningún relé: solo observa y registra lo que haría. Puedes encender los consumidores a mano.",
-    stop: "PARADA",
-    resume: "Pasar a Automático",
+    stop: "Parar automatismo",
+    resume: "Encender automatismo",
     confirmResume: "GausSolar tomará el control de los relés. Los que estén encendidos a mano pasarán a Forzado. ¿Continuar?",
     relayOn: "relé encendido",
     relayOff: "relé apagado",
@@ -67,8 +67,8 @@ const TEXT = {
     stopped: "Stopped",
     automaticText: "GausSolar switches the consumers on and off with the surplus.",
     stoppedText: "GausSolar touches no relay: it only watches and logs what it would do. You can switch the consumers by hand.",
-    stop: "STOP",
-    resume: "Switch to Automatic",
+    stop: "Stop automation",
+    resume: "Start automation",
     confirmResume: "GausSolar will take control of the relays. Those switched on by hand become Forced. Continue?",
     relayOn: "relay on",
     relayOff: "relay off",
@@ -190,7 +190,7 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .control .state { font-size: 20px; font-weight: 500; display: flex; align-items: center; gap: 10px; }
 .control .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--gs-control); }
 .control .text { font-size: 14px; color: var(--gs-muted); margin-top: 4px; line-height: 1.4; }
-.pill.stop { border: none; background: #e53935; color: #fff; font-weight: 700; letter-spacing: 1px; padding: 0 28px; height: 48px; border-radius: 24px; }
+.pill.stop { border: none; background: #e53935; color: #fff; font-weight: 700; padding: 0 28px; height: 48px; border-radius: 24px; }
 .pill.resume { border: none; background: #43a047; color: #fff; }
 .log { padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .log .what { flex: 1 1 260px; }
