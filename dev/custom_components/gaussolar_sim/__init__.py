@@ -9,7 +9,7 @@ from datetime import timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_interval
 
 from .const import APPLIANCES, DEFAULT_ROOM_TEMP_C, ROOM_TEMP_ENTITY, TICK_S
@@ -30,6 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     sims = {a.key: SimAppliance(a, _room_c(hass)) for a in APPLIANCES}
     entry.runtime_data = sims
 
+    @callback  # Runs in the event loop: entities write their state here.
     def tick(_now) -> None:
         room = _room_c(hass)
         for sim in sims.values():
