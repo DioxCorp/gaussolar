@@ -176,6 +176,8 @@ class GausSolarManager:
         self.log = DataLog(hass)
         # Last order GausSolar gave each relay: (state, when).
         self._ordered: dict[str, tuple[str, datetime]] = {}
+        # Relays being measured from the consumer form: left alone.
+        self._held: set[str] = set()
         self.production_w: float | None = None
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
@@ -325,7 +327,7 @@ class GausSolarManager:
         entity_id = event.data["entity_id"]
         consumer = next((c for c in self.consumers if c.switch == entity_id), None)
         old, new = event.data.get("old_state"), event.data.get("new_state")
-        if consumer is None or old is None or new is None:
+        if consumer is None or old is None or new is None or entity_id in self._held:
             return
         if new.state not in (STATE_ON, STATE_OFF) or old.state not in (STATE_ON, STATE_OFF):
             return
@@ -442,7 +444,7 @@ class GausSolarManager:
         """Put back any relay that is not as the engine decided."""
         active = self.engine.relays_on
         for consumer in self.consumers:
-            if consumer.id in just_sent:
+            if consumer.id in just_sent or consumer.switch in self._held:
                 continue
             state = self._relay_state(consumer)
             if state not in (STATE_ON, STATE_OFF):
@@ -547,6 +549,19 @@ class GausSolarManager:
         """Whether GausSolar wants (or, stopped, would want) the relay on."""
         return consumer_id in self.engine.relays_on
 
+    @callback
+    def hold_relay(self, switch: str) -> Callable[[], None]:
+        """Leave a relay alone while the consumer form measures it."""
+        self._held.add(switch)
+
+        @callback
+        def release() -> None:
+            self._held.discard(switch)
+            self._last_enforced.clear()
+            self._evaluate()
+
+        return release
+
     # -- automatic / stop --------------------------------------------------
 
     async def async_set_automatic(self, automatic: bool) -> None:
@@ -606,3 +621,4 @@ class GausSolarManager:
 
 def _service(command: Command) -> str:
     return SERVICE_TURN_ON if command.action is Action.TURN_ON else SERVICE_TURN_OFF
+

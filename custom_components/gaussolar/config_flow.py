@@ -7,6 +7,7 @@ load. Each load ("consumidor") is a config subentry of type "consumer".
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import voluptuous as vol
@@ -14,6 +15,7 @@ from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     ConfigSubentry,
@@ -33,6 +35,7 @@ from .const import (
     CONF_BATTERY_SENSOR,
     CONF_CUTOFF_PCT,
     CONF_ENERGY_PARENT,
+    CONF_MEASURE,
     CONF_DEVICE,
     CONF_INTERNAL_TEMP_SENSOR,
     CONF_KIND,
@@ -59,6 +62,7 @@ from .const import (
     TEMPERATURE_UNIT,
 )
 from .energy import find_counter
+from .power_test import NO_CONSUMPTION_W, async_measure
 
 
 SCHEMA = vol.Schema(
@@ -250,6 +254,12 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
         self._previous: dict[str, Any] = {}
+        # Measuring the real power from the appliance step.
+        self._appliance_input: dict[str, Any] = {}
+        self._pending_errors: dict[str, str] = {}
+        self._measure_task: asyncio.Task[float | None] | None = None
+        self._measured: float | None = None
+        self._measured_shown = False
 
     # -- helpers ----------------------------------------------------------
 
@@ -369,8 +379,10 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         taken = self._used_by_others(CONF_SWITCH)
-        errors: dict[str, str] = {}
+        errors: dict[str, str] = self._pending_errors
+        self._pending_errors = {}
         if user_input is not None:
+            measure = user_input.pop(CONF_MEASURE, False)
             switch = user_input[CONF_SWITCH]
             if self.hass.states.get(switch) is None and (
                 er.async_get(self.hass).async_get(switch) is None
@@ -390,8 +402,18 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 own = find_counter(self.hass, meter)
                 if own is not None and own.entity_id == parent:
                     errors[CONF_ENERGY_PARENT] = "parent_is_own_counter"
-            power = float(user_input[CONF_NOMINAL_POWER_W])
-            if power < MIN_NOMINAL_POWER_W:
+            if measure:
+                if not meter:
+                    errors[CONF_POWER_SENSOR] = "measure_needs_meter"
+                if not errors:
+                    self._appliance_input = user_input
+                    return await self.async_step_measure()
+            power = float(user_input.get(CONF_NOMINAL_POWER_W) or 0)
+            if measure:
+                pass  # The meter is missing; the power is not asked yet.
+            elif CONF_NOMINAL_POWER_W not in user_input:
+                errors[CONF_NOMINAL_POWER_W] = "nominal_power_required"
+            elif power < MIN_NOMINAL_POWER_W:
                 errors[CONF_NOMINAL_POWER_W] = "nominal_power_too_low"
             if not errors:
                 self._data.update(
@@ -422,7 +444,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                         domain="sensor", device_class=SensorDeviceClass.POWER
                     )
                 ),
-                vol.Required(CONF_NOMINAL_POWER_W): selector.NumberSelector(
+                vol.Optional(CONF_NOMINAL_POWER_W): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=0,
                         max=MAX_NOMINAL_POWER_W,
@@ -431,6 +453,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                         mode=selector.NumberSelectorMode.BOX,
                     )
                 ),
+                vol.Optional(CONF_MEASURE, default=False): selector.BooleanSelector(),
                 vol.Optional(CONF_ENERGY_PARENT): selector.EntitySelector(
                     selector.EntitySelectorConfig(
                         domain="sensor", device_class=SensorDeviceClass.ENERGY
@@ -441,10 +464,68 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
         return self.async_show_form(
             step_id="appliance",
             data_schema=self.add_suggested_values_to_schema(
-                schema, user_input or self._appliance_suggestions()
+                schema,
+                user_input or self._appliance_input or self._appliance_suggestions(),
             ),
             errors=errors,
             description_placeholders={"name": self._data[CONF_NAME]},
+        )
+
+    # -- measuring the real power (optional, from the appliance step) ---------
+
+    def _manager(self):
+        entry = self._get_entry()
+        if entry.state is ConfigEntryState.LOADED:
+            return entry.runtime_data
+        return None
+
+    async def async_step_measure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Relay on for a short while and read the meter (progress shown)."""
+        if self._measure_task is None:
+            data = self._appliance_input
+            manager = self._manager()
+            self._measure_task = self.hass.async_create_task(
+                async_measure(
+                    self.hass,
+                    data[CONF_SWITCH],
+                    data[CONF_POWER_SENSOR],
+                    manager.hold_relay if manager else None,
+                )
+            )
+        if not self._measure_task.done():
+            return self.async_show_progress(
+                step_id="measure",
+                progress_action="measuring",
+                progress_task=self._measure_task,
+                description_placeholders={"name": self._data[CONF_NAME]},
+            )
+        try:
+            self._measured = self._measure_task.result()
+        except Exception:  # noqa: BLE001 - the user is told, the flow goes on
+            self._measured = None
+        self._measure_task = None
+        if self._measured is None or self._measured < NO_CONSUMPTION_W:
+            self._pending_errors = {"base": "no_consumption"}
+            return self.async_show_progress_done(next_step_id="appliance")
+        return self.async_show_progress_done(next_step_id="measured")
+
+    async def async_step_measured(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Show the measured power; the user types the nominal power."""
+        if self._measured_shown:
+            self._measured_shown = False
+            return await self.async_step_appliance()
+        self._measured_shown = True
+        return self.async_show_form(
+            step_id="measured",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "name": self._data[CONF_NAME],
+                "watts": str(round(self._measured or 0)),
+            },
         )
 
     # -- step 3: internal probe (storage heaters) -------------------------
