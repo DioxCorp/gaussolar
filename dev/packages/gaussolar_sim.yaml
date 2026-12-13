@@ -1,0 +1,94 @@
+# Simulated inputs for the GausSolar TEST Home Assistant (docker-compose.yml).
+# NEVER load this package in a production Home Assistant.
+#
+# Production, battery and room temperature are driven by helpers you can
+# move by hand (sliders) and "fallo" toggles that make a sensor unavailable.
+# Template entities expose them with the right device_class and unit, so
+# the GausSolar config flow can select them.
+#
+#   - 2 PV inverters: one reports W, the other kW (tests unit conversion).
+#   - battery state of charge (%), room temperature (°C).
+#
+# The appliances (water heater and radiators, each a device with relay,
+# meter and probes) come from the GausSolar Sim integration in
+# dev/custom_components/gaussolar_sim; it reads input_number.sim_room_temp.
+
+input_number:
+  sim_pv1_power:
+    name: "Sim · Inversor 1 (W)"
+    min: 0
+    max: 8000
+    step: 50
+    unit_of_measurement: W
+    mode: slider
+    icon: mdi:solar-power
+  sim_pv2_power:
+    name: "Sim · Inversor 2 (kW)"
+    min: 0
+    max: 8
+    step: 0.05
+    unit_of_measurement: kW
+    mode: slider
+    icon: mdi:solar-power
+  sim_battery_soc:
+    name: "Sim · Batería (%)"
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+    mode: slider
+    icon: mdi:battery
+  sim_room_temp:
+    name: "Sim · Temperatura ambiente"
+    min: 5
+    max: 35
+    step: 0.5
+    unit_of_measurement: "°C"
+    mode: slider
+    icon: mdi:home-thermometer
+
+input_boolean:
+  # Communication failures: ON = the sensor becomes unavailable.
+  sim_pv1_fail:
+    name: "Sim · Fallo inversor 1"
+    icon: mdi:lan-disconnect
+  sim_pv2_fail:
+    name: "Sim · Fallo inversor 2"
+    icon: mdi:lan-disconnect
+  sim_battery_fail:
+    name: "Sim · Fallo batería"
+    icon: mdi:lan-disconnect
+
+template:
+  - sensor:
+      - name: "Sim producción inversor 1"
+        unique_id: gaussolar_sim_pv1_power
+        default_entity_id: sensor.sim_pv1_power
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: W
+        state: "{{ states('input_number.sim_pv1_power') | float(0) }}"
+        availability: "{{ is_state('input_boolean.sim_pv1_fail', 'off') }}"
+      - name: "Sim producción inversor 2"
+        unique_id: gaussolar_sim_pv2_power
+        default_entity_id: sensor.sim_pv2_power
+        device_class: power
+        state_class: measurement
+        unit_of_measurement: kW
+        state: "{{ states('input_number.sim_pv2_power') | float(0) }}"
+        availability: "{{ is_state('input_boolean.sim_pv2_fail', 'off') }}"
+      - name: "Sim batería"
+        unique_id: gaussolar_sim_battery_soc
+        default_entity_id: sensor.sim_battery_soc
+        device_class: battery
+        state_class: measurement
+        unit_of_measurement: "%"
+        state: "{{ states('input_number.sim_battery_soc') | float(0) }}"
+        availability: "{{ is_state('input_boolean.sim_battery_fail', 'off') }}"
+      - name: "Sim temperatura ambiente"
+        unique_id: gaussolar_sim_room_temp
+        default_entity_id: sensor.sim_room_temp
+        device_class: temperature
+        state_class: measurement
+        unit_of_measurement: "°C"
+        state: "{{ states('input_number.sim_room_temp') | float(0) }}"
