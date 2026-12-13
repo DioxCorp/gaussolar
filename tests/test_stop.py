@@ -10,7 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components.gaussolar import manager as manager_module
 from custom_components.gaussolar.engine import Mode
 
-from .test_manager import W, advance, auto_enable_custom_integrations, relays, setup, state  # noqa: F401
+from .test_manager import midday, W, advance, auto_enable_custom_integrations, relays, setup, state  # noqa: F401
 
 
 @pytest.fixture
@@ -83,6 +83,7 @@ async def test_stop_switches_everything_off_and_modes_back_to_auto(hass, freezer
 
 
 async def test_resume_turns_hand_switched_relays_into_forced(hass, freezer, relays, new_install):
+    midday(freezer)
     entry = await setup(hass)
     manager = entry.runtime_data
     rad1, rad2 = (c.id for c in manager.consumers)

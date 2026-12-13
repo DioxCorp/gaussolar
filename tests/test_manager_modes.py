@@ -30,7 +30,7 @@ from custom_components.gaussolar.const import (
     SUBENTRY_CONSUMER,
 )
 
-from .test_manager import W, advance, auto_enable_custom_integrations, relays, state  # noqa: F401
+from .test_manager import midday, W, advance, auto_enable_custom_integrations, relays, state  # noqa: F401
 
 C = {"device_class": "temperature", "unit_of_measurement": "°C"}
 
@@ -114,6 +114,7 @@ async def test_storage_heater_gets_a_thermostat(hass, relays):
 
 
 async def test_heat_forces_the_relay_on_without_sun(hass, freezer, relays):
+    midday(freezer)
     await setup(hass)
     await climate(hass, "set_hvac_mode", hvac_mode="heat")
     assert state(hass, "switch.rad1") == "on"

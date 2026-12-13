@@ -32,6 +32,15 @@ from custom_components.gaussolar.const import (
 W = {"device_class": "power", "unit_of_measurement": "W"}
 
 
+def midday(freezer) -> None:
+    """Noon local time, far from the 06:00 cycle reset, for tests that
+    run several minutes and keep a load Forced."""
+    from homeassistant.util import dt as dt_util
+
+    noon = dt_util.now().replace(hour=12, minute=0, second=0, microsecond=0)
+    freezer.move_to(dt_util.as_utc(noon))
+
+
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     return
@@ -151,6 +160,7 @@ async def test_low_production_switches_off_after_one_minute(hass, freezer, relay
 
 
 async def test_relay_switched_on_by_hand_becomes_forced(hass, freezer, relays):
+    midday(freezer)
     entry = await setup(hass)
     manager = entry.runtime_data
     rad2 = manager.consumers[1].id
