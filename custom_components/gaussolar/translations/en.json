@@ -57,13 +57,15 @@
             "kind": "What do you want to add?",
             "name": "Name",
             "area": "Area (optional)",
-            "device_id": "Device"
+            "device_id": "Device",
+            "measure": "Measure the power now"
           },
           "data_description": {
             "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: may have an internal probe so it can be tempered. Air conditioners come in a later phase.",
             "name": "For example, \"Radiator 3\".",
             "area": "Used to sort and group consumers in the panel.",
-            "device_id": "The Home Assistant device that controls it, for example its Shelly. Its relay and meter are suggested in the next step."
+            "device_id": "The Home Assistant device that controls it, for example its Shelly. Its relay and meter are suggested in the next step.",
+            "measure": "Switches the appliance's relay on for about 20 seconds, reads its real consumption and, in the next step, proposes the nominal power rounded up to the next hundred (1532 W → 1600 W). The relay is then left as it was. The appliance needs a power meter."
           }
         },
         "reconfigure": {
@@ -73,13 +75,15 @@
             "kind": "What do you want to add?",
             "name": "Name",
             "area": "Area (optional)",
-            "device_id": "Device"
+            "device_id": "Device",
+            "measure": "Measure the power now"
           },
           "data_description": {
             "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: may have an internal probe so it can be tempered. Air conditioners come in a later phase.",
             "name": "For example, \"Radiator 3\".",
             "area": "Used to sort and group consumers in the panel.",
-            "device_id": "The Home Assistant device that controls it, for example its Shelly. Its relay and meter are suggested in the next step."
+            "device_id": "The Home Assistant device that controls it, for example its Shelly. Its relay and meter are suggested in the next step.",
+            "measure": "Switches the appliance's relay on for about 20 seconds, reads its real consumption and, in the next step, proposes the nominal power rounded up to the next hundred (1532 W → 1600 W). The relay is then left as it was. The appliance needs a power meter."
           }
         },
         "appliance": {
@@ -89,15 +93,29 @@
             "switch": "What turns it on (relay)",
             "power_sensor": "Power meter",
             "nominal_power_w": "Nominal power",
-            "energy_parent": "Included in (Energy)",
-            "measure": "Measure the power now"
+            "energy_parent": "Included in (Energy)"
           },
           "data_description": {
             "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
             "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
             "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command.",
-            "energy_parent": "Optional, and usually empty. Only if a bigger meter already measures this consumer together with others (for example, a floor meter) and that meter is in Energy → Individual devices: choose it here so it is not counted twice. Do not choose the consumer's own counter.",
-            "measure": "Switches the relay on for about 20 seconds, reads the real consumption from the meter and shows it, so you can type the nominal power. The relay is then left as it was."
+            "energy_parent": "Optional, and usually empty. Only if a bigger meter already measures this consumer together with others (for example, a floor meter) and that meter is in Energy → Individual devices: choose it here so it is not counted twice. Do not choose the consumer's own counter."
+          }
+        },
+        "appliance_measured": {
+          "title": "Relay, meter and power",
+          "description": "Settings of “{name}”. Measured: **{watts} W**; a nominal power of **{proposed} W** is proposed. You can change it before submitting.",
+          "data": {
+            "switch": "What turns it on (relay)",
+            "power_sensor": "Power meter",
+            "nominal_power_w": "Nominal power",
+            "energy_parent": "Included in (Energy)"
+          },
+          "data_description": {
+            "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
+            "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
+            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command.",
+            "energy_parent": "Optional, and usually empty. Only if a bigger meter already measures this consumer together with others (for example, a floor meter) and that meter is in Energy → Individual devices: choose it here so it is not counted twice. Do not choose the consumer's own counter."
           }
         },
         "internal_probe": {
@@ -119,10 +137,6 @@
           "data_description": {
             "room_temp_sensor": "Shown on the room thermostat next to the setpoint (default 23 °C). It may be shared with other consumers. Internal probes are not listed."
           }
-        },
-        "measured": {
-          "title": "Measured power",
-          "description": "“{name}” drew **{watts} W** with the relay on. Press Submit to go back and type the nominal power (for example, this value rounded)."
         }
       },
       "error": {
@@ -138,8 +152,8 @@
         "invalid_temperature_unit": "The probe must measure in °C.",
         "parent_is_own_counter": "That is the consumer's own counter. Leave this empty unless another meter (for example, a floor meter) includes it.",
         "no_consumption": "It drew no power when the relay was switched on: it may be hot already (its own thermostat has cut it) or the meter is not answering. Try again when it is cold. Nothing was changed.",
-        "measure_needs_meter": "A power meter is needed to measure the power.",
-        "nominal_power_required": "Type the nominal power, or tick “Measure the power now” to find it out."
+        "nominal_power_required": "Type the nominal power, or tick “Measure the power now” to find it out.",
+        "measure_not_possible": "Could not measure: the appliance has no free relay and power meter. Type the nominal power by hand."
       },
       "progress": {
         "measuring": "Measuring the consumption of “{name}”: the relay is on for about 20 seconds…"
