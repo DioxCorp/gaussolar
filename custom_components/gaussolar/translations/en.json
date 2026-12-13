@@ -160,13 +160,46 @@
           "tempering": "Tempering",
           "waiting": "Waiting",
           "discharged": "Discharged",
-          "no_reading": "No reading"
+          "no_reading": "No reading",
+          "forced": "Forced",
+          "off": "Off"
         }
       }
     },
     "binary_sensor": {
       "battery_low": {
         "name": "Low battery"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "auto": "Automatic",
+          "forced": "Forced",
+          "off": "Off"
+        }
+      }
+    },
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "internal_temperature": {
+            "name": "Internal temperature"
+          },
+          "gaussolar_state": {
+            "name": "GausSolar state",
+            "state": {
+              "charging": "Charging",
+              "tempering": "Tempering",
+              "waiting": "Waiting",
+              "discharged": "Discharged",
+              "no_reading": "No reading",
+              "forced": "Forced",
+              "off": "Off"
+            }
+          }
+        }
       }
     }
   }

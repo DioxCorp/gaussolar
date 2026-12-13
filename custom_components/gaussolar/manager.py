@@ -7,7 +7,9 @@ engine's next deadline; a slow 1-minute heartbeat only re-checks the relays.
 
 On start every managed relay that is ON is switched off and loads start
 again from WAITING, except those saved as DISCHARGED before the restart
-(until the cycle reset that was due when they were saved).
+(until the cycle reset that was due when they were saved). Manual modes
+(Forced, Off) are kept the same way; Forced relays are switched on again.
+The thermostat target of each storage heater is kept for good.
 """
 
 from __future__ import annotations
@@ -36,16 +38,23 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_AREA,
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
     CONF_CUTOFF_PCT,
     CONF_INTERNAL_TEMP_SENSOR,
+    CONF_KIND,
+    CONF_MAX_ROOM_TEMP_C,
     CONF_NOMINAL_POWER_W,
     CONF_POWER_SENSOR,
     CONF_PRODUCTION_SENSORS,
+    CONF_ROOM_TEMP_SENSOR,
     CONF_SWITCH,
     DEFAULT_CUTOFF_PCT,
+    DEFAULT_MAX_ROOM_TEMP_C,
     DOMAIN,
+    KIND_RESISTIVE_LOAD,
+    KIND_STORAGE_HEATER,
     SUBENTRY_CONSUMER,
 )
 from .engine import (
@@ -56,6 +65,7 @@ from .engine import (
     LoadConfig,
     LoadReading,
     LoadState,
+    Mode,
     PowerReading,
     to_watts,
     total_production_w,
@@ -106,10 +116,20 @@ class Consumer:
         self.switch: str = data[CONF_SWITCH]
         self.power_sensor: str | None = data.get(CONF_POWER_SENSOR)
         self.internal_probe: str | None = data.get(CONF_INTERNAL_TEMP_SENSOR)
+        self.area_id: str | None = data.get(CONF_AREA)
+        self.kind: str = data.get(CONF_KIND, KIND_RESISTIVE_LOAD)
+        self.room_probe: str | None = data.get(CONF_ROOM_TEMP_SENSOR)
+        self.max_room_temp_c: float = data.get(
+            CONF_MAX_ROOM_TEMP_C, DEFAULT_MAX_ROOM_TEMP_C
+        )
         self.nominal_power_w: float = data[CONF_NOMINAL_POWER_W]
         self.cutoff_ratio: float = (
             data.get(CONF_CUTOFF_PCT, DEFAULT_CUTOFF_PCT) / 100
         )
+
+    @property
+    def is_storage_heater(self) -> bool:
+        return self.kind == KIND_STORAGE_HEATER
 
 
 class GausSolarManager:
@@ -148,6 +168,9 @@ class GausSolarManager:
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         self._saved_discharged: frozenset[str] = frozenset()
+        self._saved_modes: dict[str, Mode] = {}
+        # Thermostat target (room maximum) per storage heater, set by the user.
+        self.targets: dict[str, float] = {}
         self._last_enforced: dict[str, datetime] = {}
         self._unsubs: list[CALLBACK_TYPE] = []
         self._timer: CALLBACK_TYPE | None = None
@@ -157,8 +180,9 @@ class GausSolarManager:
 
     async def async_start(self) -> None:
         await self._restore()
+        forced = self.engine.relays_on
         for consumer in self.consumers:
-            if self._relay_state(consumer) == STATE_ON:
+            if consumer.id not in forced and self._relay_state(consumer) == STATE_ON:
                 _LOGGER.info("Start: switching off %s (%s)", consumer.name, consumer.switch)
                 await self._call(consumer, SERVICE_TURN_OFF)
         watched = set(self.production_sensors)
@@ -166,7 +190,11 @@ class GausSolarManager:
             watched.add(self.battery_sensor)
         for consumer in self.consumers:
             watched.add(consumer.switch)
-            for entity_id in (consumer.power_sensor, consumer.internal_probe):
+            for entity_id in (
+                consumer.power_sensor,
+                consumer.internal_probe,
+                consumer.room_probe,
+            ):
                 if entity_id:
                     watched.add(entity_id)
         self._unsubs.append(
@@ -192,24 +220,41 @@ class GausSolarManager:
         saved = await self._store.async_load()
         if not saved:
             return
+        ids = {c.id for c in self.consumers}
+        self.targets = {
+            k: float(v) for k, v in saved.get("targets", {}).items() if k in ids
+        }
         until = dt_util.parse_datetime(saved.get("discharged_until") or "")
         if until is None or dt_util.now() >= until:
             return  # The cycle reset has passed since they were saved.
         self.engine.restore_discharged(saved.get("discharged", []))
+        modes = {}
+        for load_id, value in saved.get("modes", {}).items():
+            try:
+                modes[load_id] = Mode(value)
+            except ValueError:
+                continue
+        self.engine.restore_modes(modes)
         self._saved_discharged = self.engine.discharged_load_ids
+        self._saved_modes = self.engine.modes
 
     async def _save(self) -> None:
         discharged = self.engine.discharged_load_ids
+        modes = self.engine.modes
         next_reset = self.engine.next_reset
+        self._saved_discharged = discharged
+        self._saved_modes = modes
         await self._store.async_save(
             {
                 "discharged": sorted(discharged),
+                "modes": {k: v.value for k, v in sorted(modes.items())},
+                # Discharged loads and manual modes last until this reset.
                 "discharged_until": (
                     _aware(next_reset).isoformat() if next_reset else None
                 ),
+                "targets": dict(sorted(self.targets.items())),
             }
         )
-        self._saved_discharged = discharged
 
     # -- evaluation --------------------------------------------------------
 
@@ -251,8 +296,15 @@ class GausSolarManager:
             self._send(command, now)
         self._enforce(now, {c.load_id for c in commands})
         self._schedule()
-        if self.engine.discharged_load_ids != self._saved_discharged:
-            self._saved_discharged = self.engine.discharged_load_ids
+        self._after_change()
+
+    @callback
+    def _after_change(self) -> None:
+        """Save what must survive a restart, if it changed; refresh entities."""
+        if (
+            self.engine.discharged_load_ids != self._saved_discharged
+            or self.engine.modes != self._saved_modes
+        ):
             self.hass.async_create_task(self._save())
         for listener in self._listeners:
             listener()
@@ -285,7 +337,7 @@ class GausSolarManager:
 
     def _enforce(self, now: datetime, just_sent: set[str]) -> None:
         """Put back any relay that is not as the engine decided."""
-        active = set(self.engine.active_load_ids)
+        active = self.engine.relays_on
         for consumer in self.consumers:
             if consumer.id in just_sent:
                 continue
@@ -326,3 +378,35 @@ class GausSolarManager:
 
     def state_of(self, consumer_id: str) -> LoadState:
         return self.engine.load_state(consumer_id)
+
+    def mode_of(self, consumer_id: str) -> Mode:
+        return self.engine.mode(consumer_id)
+
+    def relay_on(self, consumer_id: str) -> bool:
+        return consumer_id in self.engine.relays_on
+
+    def temperature(self, entity_id: str | None) -> float | None:
+        return _float_state(self.hass, entity_id)
+
+    def target_of(self, consumer: Consumer) -> float:
+        return self.targets.get(consumer.id, consumer.max_room_temp_c)
+
+    @callback
+    def set_mode(self, consumer_id: str, mode: Mode) -> None:
+        """Manual mode chosen by the user (thermostat or mode selector)."""
+        consumer = self._consumer(consumer_id)
+        _LOGGER.info("%s: mode %s", consumer.name, mode.value)
+        now = dt_util.now()
+        commands = self.engine.set_mode(consumer_id, mode)
+        for command in commands:
+            self._send(command, now)
+        self._schedule()
+        self._after_change()
+
+    @callback
+    def set_target(self, consumer_id: str, target_c: float) -> None:
+        """Thermostat target of a storage heater (room maximum)."""
+        self.targets[consumer_id] = target_c
+        self.hass.async_create_task(self._save())
+        for listener in self._listeners:
+            listener()

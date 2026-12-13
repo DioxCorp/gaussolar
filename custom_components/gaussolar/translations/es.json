@@ -160,13 +160,46 @@
           "tempering": "Templando",
           "waiting": "En espera",
           "discharged": "Descarga",
-          "no_reading": "Sin lectura"
+          "no_reading": "Sin lectura",
+          "forced": "Forzado",
+          "off": "Apagado"
         }
       }
     },
     "binary_sensor": {
       "battery_low": {
         "name": "Batería baja"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Modo",
+        "state": {
+          "auto": "Automático",
+          "forced": "Forzado",
+          "off": "Apagado"
+        }
+      }
+    },
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "internal_temperature": {
+            "name": "Temperatura interna"
+          },
+          "gaussolar_state": {
+            "name": "Estado GausSolar",
+            "state": {
+              "charging": "Cargando",
+              "tempering": "Templando",
+              "waiting": "En espera",
+              "discharged": "Descarga",
+              "no_reading": "Sin lectura",
+              "forced": "Forzado",
+              "off": "Apagado"
+            }
+          }
+        }
       }
     }
   }
