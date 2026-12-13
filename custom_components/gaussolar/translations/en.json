@@ -95,7 +95,7 @@
             "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
             "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
             "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command.",
-            "energy_parent": "Optional. If another meter in Energy → Individual devices already measures this consumer (for example, a floor meter), choose it here: the energy flow draws it inside that meter and does not count it twice."
+            "energy_parent": "Optional, and usually empty. Only if a bigger meter already measures this consumer together with others (for example, a floor meter) and that meter is in Energy → Individual devices: choose it here so it is not counted twice. Do not choose the consumer's own counter."
           }
         },
         "internal_probe": {
@@ -129,7 +129,8 @@
         "nominal_power_too_low": "Nominal power must be at least 500 W.",
         "probe_in_use": "That probe is no longer available. Choose another one.",
         "probe_is_internal": "That is an internal probe; it cannot be used as a room probe.",
-        "invalid_temperature_unit": "The probe must measure in °C."
+        "invalid_temperature_unit": "The probe must measure in °C.",
+        "parent_is_own_counter": "That is the consumer's own counter. Leave this empty unless another meter (for example, a floor meter) includes it."
       }
     }
   },

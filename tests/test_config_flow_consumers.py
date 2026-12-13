@@ -18,6 +18,7 @@ from custom_components.gaussolar.const import (
     CONF_BASE_LOAD_W,
     CONF_CUTOFF_PCT,
     CONF_DEVICE,
+    CONF_ENERGY_PARENT,
     CONF_INTERNAL_TEMP_SENSOR,
     CONF_KIND,
     CONF_MAX_ROOM_TEMP_C,
@@ -205,6 +206,28 @@ async def test_nominal_power_below_500_w_is_an_error(hass, entry, devices):
     )
     assert result["step_id"] == "appliance"
     assert result["errors"] == {CONF_NOMINAL_POWER_W: "nominal_power_too_low"}
+
+
+async def test_own_counter_cannot_be_its_energy_parent(hass, entry, devices):
+    power = er.async_get(hass).async_get("sensor.boiler_power")
+    er.async_get(hass).async_get_or_create(
+        "sensor", "test", "boiler-energy", device_id=power.device_id,
+        suggested_object_id="boiler_energy",
+        original_device_class="energy", unit_of_measurement="kWh",
+    )
+    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
+    data = {
+        CONF_SWITCH: "switch.boiler",
+        CONF_POWER_SENSOR: "sensor.boiler_power",
+        CONF_NOMINAL_POWER_W: 1700,
+        CONF_ENERGY_PARENT: "sensor.boiler_energy",
+    }
+    result = await step(hass, result, data)
+    assert result["errors"] == {CONF_ENERGY_PARENT: "parent_is_own_counter"}
+    data[CONF_ENERGY_PARENT] = "sensor.floor_energy"
+    result = await step(hass, result, data)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert consumers(entry)["Termo"][CONF_ENERGY_PARENT] == "sensor.floor_energy"
 
 
 async def test_relay_belongs_to_one_consumer_but_meter_may_be_shared(
