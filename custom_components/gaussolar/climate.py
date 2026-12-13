@@ -23,9 +23,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import GausSolarConfigEntry
 from .engine import Mode
-from .entity import ConsumerEntity
+from .entity import ConsumerEntity, remove_stale
 from .manager import Consumer, GausSolarManager
 
+THERMOSTAT_KEY = "thermostat"
 MIN_TARGET_C = 5
 MAX_TARGET_C = 35
 
@@ -45,6 +46,8 @@ async def async_setup_entry(
                 [ConsumerThermostat(manager, consumer)],
                 config_subentry_id=consumer.id,
             )
+        else:
+            remove_stale(hass, "climate", consumer, THERMOSTAT_KEY)
 
 
 class ConsumerThermostat(ConsumerEntity, ClimateEntity):
@@ -63,7 +66,7 @@ class ConsumerThermostat(ConsumerEntity, ClimateEntity):
     _attr_max_temp = MAX_TARGET_C
 
     def __init__(self, manager: GausSolarManager, consumer: Consumer) -> None:
-        super().__init__(manager, consumer, "thermostat")
+        super().__init__(manager, consumer, THERMOSTAT_KEY)
 
     @property
     def hvac_mode(self) -> HVACMode:

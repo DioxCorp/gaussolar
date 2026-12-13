@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
 from .manager import Consumer, GausSolarManager
+
+
+def remove_stale(hass: HomeAssistant, platform: str, consumer: Consumer, key: str) -> None:
+    """Delete an entity this consumer no longer has (e.g. its type changed).
+
+    Without this, a storage heater changed to a resistive load keeps its old
+    thermostat in the registry as unavailable.
+    """
+    registry = er.async_get(hass)
+    if old := registry.async_get_entity_id(platform, DOMAIN, f"{consumer.id}_{key}"):
+        registry.async_remove(old)
 
 
 class GausSolarEntity(Entity):

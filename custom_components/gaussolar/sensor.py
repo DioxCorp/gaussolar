@@ -12,16 +12,14 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from . import GausSolarConfigEntry
-from .const import DOMAIN
 from .energy import ENERGY_KEY, needs_estimate
 from .engine import LoadState
-from .entity import ConsumerEntity, GausSolarEntity
+from .entity import ConsumerEntity, GausSolarEntity, remove_stale
 
 
 async def async_setup_entry(
@@ -31,15 +29,12 @@ async def async_setup_entry(
 ) -> None:
     manager = entry.runtime_data
     async_add_entities([ProductionSensor(manager), CommittedPowerSensor(manager)])
-    registry = er.async_get(hass)
     for consumer in manager.consumers:
         entities: list[SensorEntity] = [ConsumerStateSensor(manager, consumer, "state")]
         if needs_estimate(hass, manager, consumer):
             entities.append(ConsumerEnergySensor(manager, consumer, ENERGY_KEY))
-        elif old := registry.async_get_entity_id(
-            "sensor", DOMAIN, f"{consumer.id}_{ENERGY_KEY}"
-        ):
-            registry.async_remove(old)  # It has its own meter now.
+        else:
+            remove_stale(hass, "sensor", consumer, ENERGY_KEY)  # It has its own meter now.
         async_add_entities(entities, config_subentry_id=consumer.id)
 
 
