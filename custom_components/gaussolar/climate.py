@@ -1,10 +1,10 @@
 """Thermostat of each storage heater, in its room.
 
-Shows the room temperature against the room maximum (23 °C by default) and
+Shows the room temperature against the room setpoint (23 °C by default) and
 offers the manual modes: Auto (GausSolar decides), Heat (Forced) and Off.
 The circle follows the relay: heating while it is ON, idle while not.
-The target is only stored and shown for now: the engine does not apply the
-room maximum yet.
+The setpoint is only stored and shown: by decision it is not a limit, the
+heaters' own thermostats are.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ async def async_setup_entry(
 
 
 class ConsumerThermostat(ConsumerEntity, ClimateEntity):
-    """Room temperature, room maximum and manual mode of one storage heater."""
+    """Room temperature, setpoint and manual mode of one storage heater."""
 
     _attr_name = None  # The device name: the thermostat *is* the consumer.
     _attr_hvac_modes = [HVACMode.AUTO, HVACMode.HEAT, HVACMode.OFF]

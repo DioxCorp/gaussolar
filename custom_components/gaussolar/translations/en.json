@@ -115,7 +115,7 @@
             "room_temp_sensor": "Room probe"
           },
           "data_description": {
-            "room_temp_sensor": "In Charge it does not turn on while above the maximum temperature (default 23 °C, changed in the panel). It may be shared with other consumers. Internal probes are not listed."
+            "room_temp_sensor": "Shown on the room thermostat next to the setpoint (default 23 °C). It may be shared with other consumers. Internal probes are not listed."
           }
         }
       },
@@ -206,6 +206,16 @@
           }
         }
       }
+    },
+    "switch": {
+      "automatic": {
+        "name": "Automatic"
+      }
+    }
+  },
+  "exceptions": {
+    "stopped": {
+      "message": "GausSolar is stopped. Switch GausSolar to Automatic to change modes."
     }
   }
 }

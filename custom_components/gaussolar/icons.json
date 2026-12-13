@@ -34,6 +34,14 @@
           "off": "mdi:power-off"
         }
       }
+    },
+    "switch": {
+      "automatic": {
+        "default": "mdi:robot",
+        "state": {
+          "off": "mdi:stop-circle-outline"
+        }
+      }
     }
   }
 }

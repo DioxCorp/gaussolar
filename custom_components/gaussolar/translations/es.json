@@ -115,7 +115,7 @@
             "room_temp_sensor": "Sonda de ambiente"
           },
           "data_description": {
-            "room_temp_sensor": "En Carga no se enciende si supera la temperatura máxima (23 °C por defecto, se cambia en el panel). Se puede compartir con otros consumidores. No aparecen las sondas internas."
+            "room_temp_sensor": "Se muestra en el termostato de la habitación junto a la consigna (23 °C por defecto). Se puede compartir con otros consumidores. No aparecen las sondas internas."
           }
         }
       },
@@ -206,6 +206,16 @@
           }
         }
       }
+    },
+    "switch": {
+      "automatic": {
+        "name": "Automático"
+      }
+    }
+  },
+  "exceptions": {
+    "stopped": {
+      "message": "GausSolar está parado. Pon GausSolar en Automático para cambiar los modos."
     }
   }
 }

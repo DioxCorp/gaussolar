@@ -11,6 +11,21 @@ const TEXT = {
     saved: "Guardado",
     undo: "Deshacer cambios",
     manage: "Añadir o editar consumidores",
+    automatic: "Automático",
+    stopped: "Parado",
+    automaticText: "GausSolar enciende y apaga los consumidores según el excedente.",
+    stoppedText: "GausSolar no toca ningún relé: solo observa y registra lo que haría. Puedes encender los consumidores a mano.",
+    stop: "PARADA",
+    resume: "Pasar a Automático",
+    confirmResume: "GausSolar tomará el control de los relés. Los que estén encendidos a mano pasarán a Forzado. ¿Continuar?",
+    relayOn: "relé encendido",
+    relayOff: "relé apagado",
+    wouldOn: "GausSolar lo encendería",
+    wouldOff: "GausSolar lo apagaría",
+    log: "Registro de datos",
+    logText: "Un archivo por día con lo que GausSolar ve y decide minuto a minuto. Se guardan 7 días.",
+    download: "Descargar",
+    noLog: "Todavía no hay registro: se escribe cada minuto.",
     production: "Producción",
     committed: "Comprometida",
     battery: "Batería",
@@ -48,6 +63,21 @@ const TEXT = {
     saved: "Saved",
     undo: "Undo changes",
     manage: "Add or edit consumers",
+    automatic: "Automatic",
+    stopped: "Stopped",
+    automaticText: "GausSolar switches the consumers on and off with the surplus.",
+    stoppedText: "GausSolar touches no relay: it only watches and logs what it would do. You can switch the consumers by hand.",
+    stop: "STOP",
+    resume: "Switch to Automatic",
+    confirmResume: "GausSolar will take control of the relays. Those switched on by hand become Forced. Continue?",
+    relayOn: "relay on",
+    relayOff: "relay off",
+    wouldOn: "GausSolar would switch it on",
+    wouldOff: "GausSolar would switch it off",
+    log: "Data log",
+    logText: "One file per day with what GausSolar sees and decides, minute by minute. Kept for 7 days.",
+    download: "Download",
+    noLog: "No log yet: it is written every minute.",
     production: "Production",
     committed: "Committed",
     battery: "Battery",
@@ -155,6 +185,18 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .icon { width: 44px; height: 44px; border: none; background: transparent; border-radius: 50%; color: var(--primary-text-color, #e1e1e1); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .icon:hover:not(:disabled) { background: rgba(127, 127, 127, 0.16); }
 .icon:disabled { opacity: 0.25; cursor: default; }
+.control { padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; border-left: 6px solid var(--gs-control); }
+.control .what { flex: 1 1 260px; }
+.control .state { font-size: 20px; font-weight: 500; display: flex; align-items: center; gap: 10px; }
+.control .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--gs-control); }
+.control .text { font-size: 14px; color: var(--gs-muted); margin-top: 4px; line-height: 1.4; }
+.pill.stop { border: none; background: #e53935; color: #fff; font-weight: 700; letter-spacing: 1px; padding: 0 28px; height: 48px; border-radius: 24px; }
+.pill.resume { border: none; background: #43a047; color: #fff; }
+.log { padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.log .what { flex: 1 1 260px; }
+.log .label { font-size: 16px; font-weight: 500; }
+.log .text { font-size: 13px; color: var(--gs-muted); margin-top: 4px; }
+.log select { height: 40px; border-radius: 8px; padding: 0 10px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 14px; }
 .legend { padding: 16px 18px; }
 .legend .label { font-size: 13px; color: var(--gs-muted); margin-bottom: 10px; }
 .legend .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -312,6 +354,22 @@ class GausSolarPanel extends HTMLElement {
     const data = this._data;
     const edited = this._order !== null;
 
+    const control = el(
+      "section",
+      { class: "card control", "aria-live": "polite" },
+      el(
+        "div",
+        { class: "what" },
+        el("div", { class: "state" }, el("span", { class: "dot" }), data.automatic ? t.automatic : t.stopped),
+        el("div", { class: "text" }, data.automatic ? t.automaticText : t.stoppedText)
+      ),
+      data.automatic
+        ? el("button", { type: "button", class: "pill stop", onclick: () => this._setAutomatic(false) }, t.stop)
+        : el("button", { type: "button", class: "pill resume", onclick: () => { if (confirm(t.confirmResume)) this._setAutomatic(true); } }, t.resume)
+    );
+    control.style.setProperty("--gs-control", data.automatic ? "#43a047" : "#e53935");
+    main.append(control);
+
     main.append(
       el(
         "header",
@@ -355,6 +413,8 @@ class GausSolarPanel extends HTMLElement {
       main.append(list);
     }
 
+    main.append(this._logCard(t));
+
     const legend = el("div", { class: "chips" });
     for (const state of Object.keys(STATE_COLORS)) legend.append(chip(state, t));
     main.append(el("section", { class: "card legend", "aria-label": t.legend }, el("div", { class: "label" }, t.legend), legend));
@@ -363,6 +423,64 @@ class GausSolarPanel extends HTMLElement {
       const target = root.querySelector('[data-focus="' + CSS.escape(this._focus) + '"]');
       this._focus = null;
       if (target && !target.disabled) target.focus();
+    }
+  }
+
+  async _setAutomatic(automatic) {
+    try {
+      await this._hass.connection.sendMessagePromise({ type: "gaussolar/set_automatic", automatic });
+      this._error = null;
+    } catch (err) {
+      this._error = err && err.message ? err.message : String(err);
+      this._render();
+    }
+  }
+
+  async _loadDays() {
+    try {
+      const result = await this._hass.connection.sendMessagePromise({ type: "gaussolar/log/days" });
+      this._days = result.days;
+    } catch (err) {
+      this._days = [];
+    }
+    if (!this._dragId) this._render();
+  }
+
+  _logCard(t) {
+    if (this._days === undefined) {
+      this._days = null;
+      this._loadDays();
+    }
+    const days = this._days || [];
+    const card = el(
+      "section",
+      { class: "card log", "aria-label": t.log },
+      el("div", { class: "what" }, el("div", { class: "label" }, t.log), el("div", { class: "text" }, days.length ? t.logText : t.noLog))
+    );
+    if (days.length) {
+      const select = el("select", { "aria-label": t.log });
+      for (const day of days) select.append(el("option", { value: day }, day));
+      if (this._day && days.includes(this._day)) select.value = this._day;
+      select.addEventListener("change", () => (this._day = select.value));
+      card.append(select, el("button", { type: "button", class: "pill filled", onclick: () => this._download(select.value) }, t.download));
+    }
+    return card;
+  }
+
+  async _download(day) {
+    try {
+      const result = await this._hass.connection.sendMessagePromise({ type: "gaussolar/log/day", day });
+      // The BOM makes Excel read the accents right.
+      const blob = new Blob(["\ufeff" + result.content], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = el("a", { href: url, download: result.filename });
+      this.shadowRoot.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      this._error = err && err.message ? err.message : String(err);
+      this._render();
     }
   }
 
@@ -380,6 +498,10 @@ class GausSolarPanel extends HTMLElement {
     if (internal) parts.push(internal + " " + t.internal);
     if (c.mode === "forced") parts.push(t.forced_mode);
     if (c.mode === "off") parts.push(t.off_mode);
+    if (this._data && !this._data.automatic) {
+      parts.push(c.relay_on ? t.relayOn : t.relayOff);
+      if (c.wanted_on !== c.relay_on) parts.push(c.wanted_on ? t.wouldOn : t.wouldOff);
+    }
 
     const row = el(
       "li",
