@@ -11,7 +11,9 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import GausSolarConfigEntry
 from .engine import Mode
-from .entity import ConsumerEntity
+from .entity import ConsumerEntity, remove_stale
+
+MODE_KEY = "mode"
 
 
 async def async_setup_entry(
@@ -23,9 +25,11 @@ async def async_setup_entry(
     for consumer in manager.consumers:
         if not consumer.is_storage_heater:
             async_add_entities(
-                [ConsumerModeSelect(manager, consumer, "mode")],
+                [ConsumerModeSelect(manager, consumer, MODE_KEY)],
                 config_subentry_id=consumer.id,
             )
+        else:
+            remove_stale(hass, "select", consumer, MODE_KEY)
 
 
 class ConsumerModeSelect(ConsumerEntity, SelectEntity):
