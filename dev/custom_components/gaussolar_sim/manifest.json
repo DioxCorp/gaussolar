@@ -1,0 +1,12 @@
+{
+  "domain": "gaussolar_sim",
+  "name": "GausSolar Sim (test only)",
+  "codeowners": ["@DioxCorp"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/DioxCorp/gaussolar/blob/main/dev/README.md",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "requirements": [],
+  "version": "0.1.0"
+}

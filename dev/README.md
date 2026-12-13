@@ -13,12 +13,12 @@ Then open `http://<host>:8123` and create a **test** user (never reuse a
 production password). `dev/config/` holds the instance's data and is
 git-ignored, except `.gitkeep`.
 
-## Simulated devices
+## Simulated inputs
 
-`dev/packages/gaussolar_sim.yaml` creates simulated devices driven by
-helpers you can move by hand. It is mounted into `/config/packages`. Enable
-packages once by adding this to `dev/config/configuration.yaml` and
-restarting:
+`dev/packages/gaussolar_sim.yaml` creates simulated production, battery and
+room temperature, driven by helpers you can move by hand. It is mounted into
+`/config/packages`. Enable packages once by adding this to
+`dev/config/configuration.yaml` and restarting:
 
 ```yaml
 homeassistant:
@@ -31,13 +31,35 @@ homeassistant:
 | `sensor.sim_pv2_power` | Inverter 2, in **kW** (tests unit conversion) |
 | `sensor.sim_battery_soc` | Battery state of charge, % |
 | `sensor.sim_room_temp` | Room temperature, °C |
-| `switch.sim_radiator_1`, `_2`, `_3`, `switch.sim_water_heater` | Relays |
-| `sensor.sim_radiator_1_power`, `_2`, `_3`, `sensor.sim_water_heater_power` | Power meters: nominal power while ON (1600, 1600, 1000, 2000 W), 8 W if "termostato cortado" is ON, 0 W while OFF |
-| `sensor.sim_radiator_1_internal_temp`, `_2` | Internal probes of the accumulators (slider up to 140 °C to test invalid readings) |
 
 The "Sim · Fallo …" toggles make the matching sensor unavailable, to test
-how GausSolar handles invalid readings. The "Sim · (interno) relé …" toggles
-only back the simulated switches; use the switches instead.
+how GausSolar handles invalid readings.
+
+## Simulated appliances
+
+`dev/custom_components/gaussolar_sim` is a small test-only integration,
+mounted into `/config/custom_components/gaussolar_sim`. Add it once from
+*Settings → Devices & services → Add integration → GausSolar Sim*. It
+creates one **device** per appliance, like a Shelly relay with add-on
+probes, so the GausSolar consumer form can start from the device:
+
+| Device | Entities |
+|---|---|
+| Sim Termo | Relay, power (2000 W) |
+| Sim Radiador 1 | Relay, power (1600 W), two probes named "Temperatura": the **first** is inside the heater |
+| Sim Radiador 2 | Same, but the **second** probe is the internal one (wiring order differs, as on real devices) |
+| Sim Radiador 3 | Relay, power (1000 W), no probes |
+
+Every device also has a diagnostic chip temperature (disabled, as on a
+Shelly) and test switches: "Termostato cortado" (draws 8 W while ON),
+"Fallo medidor" and, on radiators 1 and 2, "Fallo sondas" (make the
+sensors unavailable).
+
+Physics, every 10 s: while a radiator draws full power its internal probe
+rises 1.5 °C; otherwise it cools towards the room temperature
+(`input_number.sim_room_temp`). At 90 °C its own thermostat cuts (8 W) and
+resumes below 80 °C. The other probe reads the room temperature, 1 °C
+higher while the radiator is on. Nothing is kept across restarts.
 
 ## Check the configuration and logs
 

@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "GausSolar Sim (solo pruebas)",
+        "description": "Crea aparatos simulados para probar GausSolar. No lo uses nunca en un Home Assistant de producción."
+      }
+    },
+    "abort": {
+      "already_configured": "Ya está configurado."
+    }
+  }
+}
