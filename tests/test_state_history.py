@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("pytest_homeassistant_custom_component")
 
-from custom_components.gaussolar.state_history import NO_DATA, period, spans
+from custom_components.gaussolar.state_history import LAST_24_HOURS, NO_DATA, period, spans
 
 T0 = datetime(2026, 12, 13, 0, 0, tzinfo=timezone.utc)
 
@@ -51,10 +51,19 @@ def test_last_state_at_one_instant_wins():
     ]
 
 
-def test_period_is_the_last_24_hours_or_one_local_day():
-    now = datetime(2026, 12, 13, 15, 0, tzinfo=timezone.utc)
-    assert period(None, now) == (now - timedelta(hours=24), now)
-    start, end = period("2026-12-12", now)
+def test_period_is_today_from_midnight_to_midnight_by_default():
+    now = datetime(2026, 12, 13, 15, 30, tzinfo=timezone.utc)
+    start, end, until = period(None, now)
+    assert start == datetime(2026, 12, 13, 0, 0, tzinfo=timezone.utc)
+    assert end == datetime(2026, 12, 14, 0, 0, tzinfo=timezone.utc)
+    assert until == now  # The rest of the day is still to come.
+
+
+def test_period_of_a_past_day_or_the_last_24_hours():
+    now = datetime(2026, 12, 13, 15, 30, tzinfo=timezone.utc)
+    start, end, until = period("2026-12-12", now)
     assert end - start == timedelta(days=1)
-    start, end = period("2026-12-13", now)
-    assert end == now  # Today: up to now.
+    assert until == end
+    assert period(LAST_24_HOURS, now) == (now - timedelta(hours=24), now, now)
+    start, end, until = period("2026-12-20", now)  # Not yet: nothing to show.
+    assert until == start

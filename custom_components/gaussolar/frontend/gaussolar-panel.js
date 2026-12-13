@@ -24,6 +24,7 @@ const TEXT = {
     wouldOff: "GausSolar lo apagaría",
     history: "Historial",
     historyText: "Cuándo ha estado cada consumidor en cada estado, en el orden de prioridad. Pasa el ratón por una barra para ver las horas.",
+    today: "Hoy",
     last24: "Últimas 24 h",
     noData: "Sin datos",
     log: "Registro de datos",
@@ -80,6 +81,7 @@ const TEXT = {
     wouldOff: "GausSolar would switch it off",
     history: "History",
     historyText: "When each consumer was in each state, in priority order. Hover over a bar to see the times.",
+    today: "Today",
     last24: "Last 24 h",
     noData: "No data",
     log: "Data log",
@@ -475,22 +477,24 @@ class GausSolarPanel extends HTMLElement {
   }
 
   _historyCard(t, ids) {
-    // The last 24 hours are read again every 2 minutes; a past day once.
-    const stale = !this._historyAt || (!this._historyDay && Date.now() - this._historyAt > 120000);
+    // Today and the last 24 hours are read again every 2 minutes; a past day once.
+    const live = !this._historyDay || this._historyDay === "last24";
+    const stale = !this._historyAt || (live && Date.now() - this._historyAt > 120000);
     if (stale && !this._historyLoading) {
       this._historyLoading = true;
       this._loadHistory().finally(() => (this._historyLoading = false));
     }
     if (!this._historyTimer) {
       this._historyTimer = setInterval(() => {
-        if (this.isConnected && !this._historyDay && !this._dragId) this._render();
+        if (this.isConnected && (!this._historyDay || this._historyDay === "last24") && !this._dragId) this._render();
       }, 120000);
     }
     const lang = (this._hass && this._hass.language) || "en";
     const select = el("select", { "aria-label": t.history });
-    select.append(el("option", { value: "" }, t.last24));
+    select.append(el("option", { value: "" }, t.today));
+    select.append(el("option", { value: "last24" }, t.last24));
     const history = this._history;
-    for (const day of (history && history.days) || []) {
+    for (const day of ((history && history.days) || []).slice(1)) {
       const label = new Date(day + "T12:00:00").toLocaleDateString(lang, { weekday: "short", day: "numeric", month: "short" });
       select.append(el("option", { value: day }, label));
     }
