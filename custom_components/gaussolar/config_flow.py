@@ -32,6 +32,7 @@ from .const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
     CONF_CUTOFF_PCT,
+    CONF_ENERGY_PARENT,
     CONF_DEVICE,
     CONF_INTERNAL_TEMP_SENSOR,
     CONF_KIND,
@@ -358,8 +359,9 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
         )
         if meters:
             suggested[CONF_POWER_SENSOR] = meters[0]
-        if CONF_NOMINAL_POWER_W in self._previous:
-            suggested[CONF_NOMINAL_POWER_W] = self._previous[CONF_NOMINAL_POWER_W]
+        for key in (CONF_NOMINAL_POWER_W, CONF_ENERGY_PARENT):
+            if key in self._previous:
+                suggested[key] = self._previous[key]
         return suggested
 
     async def async_step_appliance(
@@ -397,6 +399,8 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 )
                 if meter:
                     self._data[CONF_POWER_SENSOR] = meter
+                if parent := user_input.get(CONF_ENERGY_PARENT):
+                    self._data[CONF_ENERGY_PARENT] = parent
                 if self._data[CONF_KIND] == KIND_STORAGE_HEATER:
                     return await self.async_step_internal_probe()
                 return self._finish()
@@ -419,6 +423,11 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                         step=1,
                         unit_of_measurement="W",
                         mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(CONF_ENERGY_PARENT): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        domain="sensor", device_class=SensorDeviceClass.ENERGY
                     )
                 ),
             }

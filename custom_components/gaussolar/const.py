@@ -26,6 +26,8 @@ CONF_CUTOFF_PCT = "cutoff_pct"
 CONF_ROOM_TEMP_SENSOR = "room_temp_sensor"
 CONF_MAX_ROOM_TEMP_C = "max_room_temp_c"
 CONF_INTERNAL_TEMP_SENSOR = "internal_temp_sensor"
+# Energy dashboard: the meter that already includes this consumer.
+CONF_ENERGY_PARENT = "energy_parent"
 
 # A resistive load (water heater, plain radiator) is only switched and
 # metered; a storage heater also has an internal probe, so it can be

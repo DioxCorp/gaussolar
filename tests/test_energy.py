@@ -1,0 +1,199 @@
+"""Energy dashboard: each consumer as an individual device."""
+
+import pytest
+
+pytest.importorskip("pytest_homeassistant_custom_component")
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.gaussolar.const import (
+    CONF_BASE_LOAD_W,
+    CONF_ENERGY_PARENT,
+    CONF_POWER_SENSOR,
+    CONF_PRODUCTION_SENSORS,
+    DOMAIN,
+)
+
+from .test_manager import (  # noqa: F401
+    W,
+    advance,
+    auto_enable_custom_integrations,
+    consumer,
+    relays,
+)
+
+MAC = "aabbccddeeff"
+
+
+def meter(hass: HomeAssistant, channels: tuple[str, ...] = ("0", "1")) -> MockConfigEntry:
+    """A two-channel meter like a Shelly Plus 2PM: power on, kWh disabled."""
+    entry = MockConfigEntry(domain="shelly")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("shelly", MAC)}
+    )
+    registry = er.async_get(hass)
+    for n, channel in enumerate(channels):
+        key = f"rad{n + 1}"
+        hass.states.async_remove(f"sensor.{key}_power")  # Free the entity id.
+        registry.async_get_or_create(
+            "sensor", "shelly", f"{MAC}-switch:{channel}-power",
+            config_entry=entry, device_id=device.id,
+            suggested_object_id=f"{key}_power",
+            original_device_class="power", unit_of_measurement="W",
+        )
+        for kind in ("energy", "ret_energy"):
+            registry.async_get_or_create(
+                "sensor", "shelly", f"{MAC}-switch:{channel}-{kind}",
+                config_entry=entry, device_id=device.id,
+                suggested_object_id=f"{key}_{kind}",
+                original_device_class="energy", unit_of_measurement="kWh",
+                disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+            )
+        hass.states.async_set(f"sensor.{key}_power", "0", W)
+    return entry
+
+
+def energy_prefs(hass_storage, devices: list[dict]) -> None:
+    hass_storage["energy"] = {
+        "version": 1,
+        "minor_version": 3,
+        "key": "energy",
+        "data": {
+            "energy_sources": [],
+            "device_consumption": devices,
+            "device_consumption_water": [],
+            "device_consumption_gas": [],
+        },
+    }
+
+
+async def devices(hass: HomeAssistant) -> list[dict]:
+    from homeassistant.components.energy.data import async_get_manager
+
+    return (await async_get_manager(hass)).data["device_consumption"]
+
+
+async def setup(hass: HomeAssistant, *subentries) -> MockConfigEntry:
+    hass.config.components.add("energy")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=DOMAIN,
+        data={CONF_PRODUCTION_SENSORS: ["sensor.pv"], CONF_BASE_LOAD_W: 600.0},
+        subentries_data=list(subentries)
+        or [consumer("rad1", "Radiador 1"), consumer("rad2", "Radiador 2")],
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_meter_counter_is_enabled_and_added(hass, hass_storage, relays):
+    meter(hass)
+    energy_prefs(hass_storage, [])
+    await setup(hass)
+    registry = er.async_get(hass)
+    for key in ("rad1", "rad2"):
+        assert registry.async_get(f"sensor.{key}_energy").disabled_by is None
+        # The returned-energy counter is not consumption: left as it was.
+        assert registry.async_get(f"sensor.{key}_ret_energy").disabled_by is not None
+    assert await devices(hass) == [
+        {"stat_consumption": "sensor.rad1_energy", "name": "Radiador 1", "stat_rate": "sensor.rad1_power"},
+        {"stat_consumption": "sensor.rad2_energy", "name": "Radiador 2", "stat_rate": "sensor.rad2_power"},
+    ]
+    # With its own meter, no estimated counter.
+    assert hass.states.get("sensor.radiador_1_estimated_energy") is None
+
+
+async def test_entry_added_by_hand_is_kept(hass, hass_storage, relays):
+    meter(hass)
+    mine = {"stat_consumption": "sensor.rad1_energy", "name": "Mi radiador"}
+    energy_prefs(hass_storage, [mine])
+    entry = await setup(hass)
+    assert (await devices(hass))[0] == mine
+    assert len(await devices(hass)) == 2
+    # Removing the consumer leaves the user's entry alone.
+    for sub in list(entry.subentries.values()):
+        hass.config_entries.async_remove_subentry(entry, sub.subentry_id)
+    await hass.async_block_till_done()
+    assert await devices(hass) == [mine]
+
+
+async def test_removed_consumer_is_taken_out(hass, hass_storage, relays):
+    meter(hass)
+    energy_prefs(hass_storage, [])
+    entry = await setup(hass)
+    rad2 = next(s for s in entry.subentries.values() if s.title == "Radiador 2")
+    hass.config_entries.async_remove_subentry(entry, rad2.subentry_id)
+    await hass.async_block_till_done()
+    assert [d["stat_consumption"] for d in await devices(hass)] == ["sensor.rad1_energy"]
+
+
+async def test_entry_removed_by_hand_is_not_added_again(hass, hass_storage, relays):
+    from homeassistant.components.energy.data import async_get_manager
+
+    meter(hass)
+    energy_prefs(hass_storage, [])
+    entry = await setup(hass)
+    manager = await async_get_manager(hass)
+    await manager.async_update({"device_consumption": (await devices(hass))[1:]})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [d["stat_consumption"] for d in await devices(hass)] == ["sensor.rad2_energy"]
+
+
+async def test_gaussolar_removed_takes_its_entries_out(hass, hass_storage, relays):
+    meter(hass)
+    other = {"stat_consumption": "sensor.fridge_energy"}
+    energy_prefs(hass_storage, [other])
+    entry = await setup(hass)
+    assert len(await devices(hass)) == 3
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await devices(hass) == [other]
+
+
+async def test_no_meter_gets_an_estimate(hass, hass_storage, freezer, relays):
+    energy_prefs(hass_storage, [])
+    sub = consumer("rad1", "Radiador 1")
+    del sub["data"][CONF_POWER_SENSOR]
+    await setup(hass, sub)
+    entity = "sensor.radiador_1_estimated_energy"
+    assert await devices(hass) == [{"stat_consumption": entity, "name": "Radiador 1"}]
+    assert float(hass.states.get(entity).state) == 0
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 10.5)
+    assert hass.states.get("switch.rad1").state == "on"
+    await advance(hass, freezer, 30)
+    # 1600 W for about half an hour.
+    assert float(hass.states.get(entity).state) == pytest.approx(0.8, abs=0.05)
+
+
+async def test_shared_meter_gets_an_estimate(hass, hass_storage, relays):
+    meter(hass)
+    energy_prefs(hass_storage, [])
+    rad2 = consumer("rad2", "Radiador 2")
+    rad2["data"][CONF_POWER_SENSOR] = "sensor.rad1_power"
+    await setup(hass, consumer("rad1", "Radiador 1"), rad2)
+    assert [d["stat_consumption"] for d in await devices(hass)] == [
+        "sensor.radiador_1_estimated_energy",
+        "sensor.radiador_2_estimated_energy",
+    ]
+
+
+async def test_included_in_a_floor_meter(hass, hass_storage, relays):
+    meter(hass)
+    floor = {"stat_consumption": "sensor.floor_energy"}
+    energy_prefs(hass_storage, [floor])
+    rad1 = consumer("rad1", "Radiador 1")
+    rad1["data"][CONF_ENERGY_PARENT] = "sensor.floor_energy"
+    rad2 = consumer("rad2", "Radiador 2")
+    rad2["data"][CONF_ENERGY_PARENT] = "sensor.not_in_energy"
+    await setup(hass, rad1, rad2)
+    found = {d["stat_consumption"]: d for d in await devices(hass)}
+    assert found["sensor.rad1_energy"]["included_in_stat"] == "sensor.floor_energy"
+    assert "included_in_stat" not in found["sensor.rad2_energy"]

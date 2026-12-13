@@ -88,12 +88,14 @@
           "data": {
             "switch": "What turns it on (relay)",
             "power_sensor": "Power meter",
-            "nominal_power_w": "Nominal power"
+            "nominal_power_w": "Nominal power",
+            "energy_parent": "Included in (Energy)"
           },
           "data_description": {
             "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
             "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
-            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command."
+            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command.",
+            "energy_parent": "Optional. If another meter in Energy → Individual devices already measures this consumer (for example, a floor meter), choose it here: the energy flow draws it inside that meter and does not count it twice."
           }
         },
         "internal_probe": {
@@ -160,13 +162,49 @@
           "tempering": "Tempering",
           "waiting": "Waiting",
           "discharged": "Discharged",
-          "no_reading": "No reading"
+          "no_reading": "No reading",
+          "forced": "Forced",
+          "off": "Off"
         }
+      },
+      "energy": {
+        "name": "Estimated energy"
       }
     },
     "binary_sensor": {
       "battery_low": {
         "name": "Low battery"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "auto": "Automatic",
+          "forced": "Forced",
+          "off": "Off"
+        }
+      }
+    },
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "internal_temperature": {
+            "name": "Internal temperature"
+          },
+          "gaussolar_state": {
+            "name": "GausSolar state",
+            "state": {
+              "charging": "Charging",
+              "tempering": "Tempering",
+              "waiting": "Waiting",
+              "discharged": "Discharged",
+              "no_reading": "No reading",
+              "forced": "Forced",
+              "off": "Off"
+            }
+          }
+        }
       }
     }
   }

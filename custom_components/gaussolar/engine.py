@@ -12,7 +12,7 @@ tolerates short dips, strict priority, P_nom reservation) and shutdown
 (staggered LIFO on low production, everything off after a long loss of the
 production reading), the 1/10 cutoff, the Templar target and loads with an
 invalid reading (NO_READING), the daily cycle reset and the low-battery
-limit on simultaneous loads.
+limit on simultaneous loads, and the manual modes (Automatic, Forced, Off).
 
 Times are naive local datetimes (the HA glue passes local time), so the
 cycle reset happens at the configured wall-clock time.
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, time, timedelta
 from enum import Enum
 
@@ -210,14 +210,24 @@ class Action(Enum):
     TURN_OFF = "turn_off"
 
 
+class Mode(Enum):
+    """Manual mode of a load, chosen by the user day to day."""
+
+    AUTO = "auto"  # the engine decides
+    FORCED = "forced"  # ON until the user changes it; takes a slot
+    OFF = "off"  # OFF until the user changes it
+
+
 class LoadState(Enum):
-    """What a load is doing, for the UI. FORCED and OFF arrive with the modes."""
+    """What a load is doing, for the UI."""
 
     CHARGING = "charging"  # Carga, ON with surplus
     TEMPERING = "tempering"  # Templar, ON with surplus
     WAITING = "waiting"  # wants to run, OFF until there is surplus
     DISCHARGED = "discharged"  # finished until the cycle reset
     NO_READING = "no_reading"  # a sensor it needs is invalid; skipped
+    FORCED = "forced"  # Forced mode: ON whatever the surplus
+    OFF = "off"  # Off mode
 
 
 @dataclass(frozen=True)
@@ -262,8 +272,11 @@ class Engine:
         self._config = config
         self._loads = sorted(loads, key=lambda load: load.priority)
         self._by_id = {load.load_id: load for load in self._loads}
-        # Loads ON, in the order they were started (LIFO shutdown).
+        # Loads ON in Automatic mode, in start order (LIFO shutdown).
         self._on: list[str] = []
+        # Manual modes; a load not listed is AUTO. FORCED loads are ON
+        # (outside self._on: no automatic rule switches them off).
+        self._modes: dict[str, Mode] = {}
         self._on_since: dict[str, datetime] = {}
         # 1/10 rule: loads past their grace period, and since when below 1/10.
         self._past_grace: set[str] = set()
@@ -292,17 +305,46 @@ class Engine:
 
     @property
     def active_load_ids(self) -> tuple[str, ...]:
-        """Loads ON, in start order."""
+        """Loads ON in Automatic mode, in start order."""
         return tuple(self._on)
 
     @property
+    def forced_load_ids(self) -> tuple[str, ...]:
+        """Loads in Forced mode (always ON), in priority order."""
+        return tuple(
+            load.load_id
+            for load in self._loads
+            if self._modes.get(load.load_id) is Mode.FORCED
+        )
+
+    @property
+    def relays_on(self) -> frozenset[str]:
+        """Every load whose relay must be ON: Forced plus Automatic ON."""
+        return frozenset(self._on) | frozenset(self.forced_load_ids)
+
+    @property
     def committed_power_w(self) -> float:
-        """Sum of P_nom of every load ON (reserved from the moment of the order)."""
-        return sum(self._by_id[load_id].nominal_power_w for load_id in self._on)
+        """Sum of P_nom of every load ON, Forced included (they take a slot)."""
+        return sum(self._by_id[load_id].nominal_power_w for load_id in self.relays_on)
+
+    def mode(self, load_id: str) -> Mode:
+        """Manual mode of one load."""
+        self._by_id[load_id]  # KeyError for unknown loads
+        return self._modes.get(load_id, Mode.AUTO)
+
+    @property
+    def modes(self) -> dict[str, Mode]:
+        """Loads not in Automatic mode (to persist them)."""
+        return dict(self._modes)
 
     def load_state(self, load_id: str) -> LoadState:
         """State of one load. A load switched off for lack of surplus is WAITING."""
         load = self._by_id[load_id]
+        mode = self._modes.get(load_id, Mode.AUTO)
+        if mode is Mode.FORCED:
+            return LoadState.FORCED
+        if mode is Mode.OFF:
+            return LoadState.OFF
         if load_id in self._no_reading:
             return LoadState.NO_READING
         if load_id in self._discharged:
@@ -348,9 +390,13 @@ class Engine:
                 deadlines.append(self._on_since[load_id] + config.cutoff_grace)
         if self._battery_shed_since is not None:
             deadlines.append(self._battery_shed_since + config.stop_delay)
-        if self._next_reset is not None and self._discharged:
+        if self._next_reset is not None and (self._discharged or self._modes):
             deadlines.append(self._next_reset)
         return min(deadlines, default=None)
+
+    @property
+    def config(self) -> GlobalConfig:
+        return self._config
 
     @property
     def battery_low(self) -> bool:
@@ -374,6 +420,28 @@ class Engine:
         """Loads finished until the next cycle reset (to persist them)."""
         return frozenset(self._discharged)
 
+    @property
+    def priority_order(self) -> tuple[str, ...]:
+        """Load ids, highest priority first."""
+        return tuple(load.load_id for load in self._loads)
+
+    def reorder(self, load_ids: Sequence[str]) -> None:
+        """New priority order (highest first), applied at once.
+
+        Must name every load exactly once. Loads ON stay ON; the start
+        countdown starts over if the next load in line changes.
+        """
+        if sorted(load_ids) != sorted(self._by_id):
+            raise ValueError("the new order must list every load exactly once")
+        self._loads = [
+            replace(self._by_id[load_id], priority=n)
+            for n, load_id in enumerate(load_ids)
+        ]
+        self._by_id = {load.load_id: load for load in self._loads}
+        candidate = self.next_candidate()
+        if candidate is None or candidate.load_id != self._candidate_id:
+            self._reset_start_timer()
+
     def restore_discharged(self, load_ids: Iterable[str]) -> None:
         """Mark loads as DISCHARGED again after a restart.
 
@@ -385,13 +453,62 @@ class Engine:
             if load_id in self._by_id and load_id not in self._on:
                 self._discharged.add(load_id)
 
-    def reset_cycle(self) -> None:
-        """Start a new cycle: DISCHARGED loads go back to WAITING.
+    def restore_modes(self, modes: Mapping[str, Mode]) -> None:
+        """Put the manual modes back after a restart, without commands.
+
+        Only right after creating the engine (nothing ON yet): Forced loads
+        are then reported in :attr:`relays_on` and the caller switches them
+        on. Unknown ids are ignored.
+        """
+        for load_id, mode in modes.items():
+            if load_id in self._by_id and load_id not in self._on:
+                self._set_mode_quietly(load_id, mode)
+
+    def set_mode(self, load_id: str, mode: Mode) -> list[Command]:
+        """Change the manual mode of one load; returns the relay command, if any.
+
+        Forced: ON at once and until changed, whatever the surplus, battery,
+        readings or its own thermostat; it takes a slot. Off: OFF at once.
+        Back to Automatic: the load is switched off (if it was ON) and
+        starts again from WAITING with the normal rules.
+        """
+        old = self.mode(load_id)
+        if mode is old:
+            return []
+        was_on = load_id in self.relays_on
+        if load_id in self._on:
+            self._turn_off(load_id)  # bookkeeping only; the relay is handled below
+            self._reset_start_timer()
+        self._set_mode_quietly(load_id, mode)
+        if mode is Mode.FORCED:
+            return [] if was_on else [Command(load_id, Action.TURN_ON)]
+        return [Command(load_id, Action.TURN_OFF)] if was_on else []
+
+    def _set_mode_quietly(self, load_id: str, mode: Mode) -> None:
+        if mode is Mode.AUTO:
+            self._modes.pop(load_id, None)
+        else:
+            self._modes[load_id] = mode
+        # A manual mode overrides the automatic bookkeeping of the load.
+        self._discharged.discard(load_id)
+        self._no_reading.discard(load_id)
+        self._invalid_since.pop(load_id, None)
+        if self._candidate_id == load_id:
+            self._reset_start_timer()
+
+    def reset_cycle(self) -> list[Command]:
+        """Start a new cycle: DISCHARGED loads go back to WAITING, and every
+        load in Forced or Off goes back to Automatic (Forced ones are
+        switched off and wait like the rest).
 
         Runs by itself at ``cycle_reset_time`` and can be called by hand.
         Loads ON or NO_READING are left as they are.
         """
+        commands = []
+        for load_id in list(self._modes):
+            commands.extend(self.set_mode(load_id, Mode.AUTO))
         self._discharged.clear()
+        return commands
 
     # -- decisions -----------------------------------------------------------
 
@@ -419,16 +536,22 @@ class Engine:
         if self._next_reset is None:
             self._next_reset = self.next_reset_after(now)
         elif now >= self._next_reset:
-            self.reset_cycle()
             self._next_reset = self.next_reset_after(now)
+            commands = self.reset_cycle()
+            if commands:
+                return commands
         commands = self._check_loads(now, readings)
         if commands:
             return commands
 
         # Low battery: shed down to the limit, last started first, one load
-        # per stop_delay.
+        # per stop_delay. Forced loads count but are never shed.
         self._battery_low = self._is_battery_low(battery_pct)
-        if self._battery_low and len(self._on) > self._config.low_battery_max_loads:
+        if (
+            self._battery_low
+            and self._on
+            and len(self.relays_on) > self._config.low_battery_max_loads
+        ):
             if self._battery_shed_since is None:
                 self._battery_shed_since = now
             if now - self._battery_shed_since >= self._config.stop_delay:
@@ -483,7 +606,7 @@ class Engine:
         commands = []
         for load in self._loads:
             load_id = load.load_id
-            if load_id in self._discharged:
+            if load_id in self._discharged or load_id in self._modes:
                 continue
             reading = readings.get(load_id)
 
@@ -544,7 +667,7 @@ class Engine:
         candidate = self.next_candidate()
         if candidate is None or (
             self._battery_low
-            and len(self._on) >= self._config.low_battery_max_loads
+            and len(self.relays_on) >= self._config.low_battery_max_loads
         ):
             self._reset_start_timer()
             return []

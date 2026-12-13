@@ -1,8 +1,12 @@
 {
   "entity": {
     "sensor": {
-      "production": { "default": "mdi:solar-power" },
-      "committed_power": { "default": "mdi:transmission-tower-import" },
+      "production": {
+        "default": "mdi:solar-power"
+      },
+      "committed_power": {
+        "default": "mdi:transmission-tower-import"
+      },
       "state": {
         "default": "mdi:radiator",
         "state": {
@@ -10,12 +14,26 @@
           "tempering": "mdi:thermometer-chevron-up",
           "waiting": "mdi:timer-sand",
           "discharged": "mdi:check-circle-outline",
-          "no_reading": "mdi:alert-circle-outline"
+          "no_reading": "mdi:alert-circle-outline",
+          "forced": "mdi:fire",
+          "off": "mdi:power-off"
         }
       }
     },
     "binary_sensor": {
-      "battery_low": { "default": "mdi:battery-alert" }
+      "battery_low": {
+        "default": "mdi:battery-alert"
+      }
+    },
+    "select": {
+      "mode": {
+        "default": "mdi:hand-back-right",
+        "state": {
+          "auto": "mdi:solar-power",
+          "forced": "mdi:fire",
+          "off": "mdi:power-off"
+        }
+      }
     }
   }
 }

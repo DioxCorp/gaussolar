@@ -88,12 +88,14 @@
           "data": {
             "switch": "Qué lo enciende (relé)",
             "power_sensor": "Medidor de consumo",
-            "nominal_power_w": "Potencia nominal"
+            "nominal_power_w": "Potencia nominal",
+            "energy_parent": "Incluido en (Energía)"
           },
           "data_description": {
             "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
             "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Se puede compartir entre consumidores.",
-            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido."
+            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido.",
+            "energy_parent": "Opcional. Si este consumidor ya lo mide otro medidor que tienes en Energía → Dispositivos individuales (por ejemplo, el de una planta), elígelo aquí: el diagrama de flujo lo dibuja dentro de él y no lo cuenta dos veces."
           }
         },
         "internal_probe": {
@@ -160,13 +162,49 @@
           "tempering": "Templando",
           "waiting": "En espera",
           "discharged": "Descarga",
-          "no_reading": "Sin lectura"
+          "no_reading": "Sin lectura",
+          "forced": "Forzado",
+          "off": "Apagado"
         }
+      },
+      "energy": {
+        "name": "Energía estimada"
       }
     },
     "binary_sensor": {
       "battery_low": {
         "name": "Batería baja"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Modo",
+        "state": {
+          "auto": "Automático",
+          "forced": "Forzado",
+          "off": "Apagado"
+        }
+      }
+    },
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "internal_temperature": {
+            "name": "Temperatura interna"
+          },
+          "gaussolar_state": {
+            "name": "Estado GausSolar",
+            "state": {
+              "charging": "Cargando",
+              "tempering": "Templando",
+              "waiting": "En espera",
+              "discharged": "Descarga",
+              "no_reading": "Sin lectura",
+              "forced": "Forzado",
+              "off": "Apagado"
+            }
+          }
+        }
       }
     }
   }

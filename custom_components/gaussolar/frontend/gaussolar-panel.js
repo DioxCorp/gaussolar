@@ -1,0 +1,433 @@
+// GausSolar panel: priority order of the consumers, with their live state.
+// Plain web component, no build step and no third-party cards. It follows
+// the user's Home Assistant theme through its CSS variables.
+
+const TEXT = {
+  es: {
+    title: "Prioridades",
+    intro:
+      "Arrastra o usa las flechas para ordenar. El primero de la lista es el primero en arrancar cuando hay excedente y el último en apagarse.",
+    save: "Guardar orden",
+    saved: "Guardado",
+    undo: "Deshacer cambios",
+    manage: "Añadir o editar consumidores",
+    production: "Producción",
+    committed: "Comprometida",
+    battery: "Batería",
+    atOnce: "Cargas a la vez",
+    noLimit: "Sin límite",
+    noBattery: "Sin batería",
+    low: "baja",
+    up: "Subir",
+    down: "Bajar",
+    legend: "Colores de estado",
+    empty: "Todavía no hay consumidores. Añádelos en Ajustes → Dispositivos y servicios → GausSolar.",
+    notLoaded: "GausSolar no está en marcha.",
+    saveError: "No se pudo guardar el orden",
+    resistive_load: "Carga resistiva",
+    storage_heater: "Acumulador",
+    room: "hab.",
+    internal: "int.",
+    forced_mode: "modo Forzado",
+    off_mode: "modo Apagado",
+    states: {
+      charging: "Cargando",
+      tempering: "Templando",
+      waiting: "En espera",
+      discharged: "Descarga",
+      forced: "Forzado",
+      off: "Apagado",
+      no_reading: "Sin lectura",
+    },
+  },
+  en: {
+    title: "Priorities",
+    intro:
+      "Drag or use the arrows to reorder. The first in the list is the first to start when there is surplus and the last to switch off.",
+    save: "Save order",
+    saved: "Saved",
+    undo: "Undo changes",
+    manage: "Add or edit consumers",
+    production: "Production",
+    committed: "Committed",
+    battery: "Battery",
+    atOnce: "Loads at once",
+    noLimit: "No limit",
+    noBattery: "No battery",
+    low: "low",
+    up: "Move up",
+    down: "Move down",
+    legend: "State colours",
+    empty: "No consumers yet. Add them in Settings → Devices & services → GausSolar.",
+    notLoaded: "GausSolar is not running.",
+    saveError: "Could not save the order",
+    resistive_load: "Resistive load",
+    storage_heater: "Storage heater",
+    room: "room",
+    internal: "int.",
+    forced_mode: "Forced mode",
+    off_mode: "Off mode",
+    states: {
+      charging: "Charging",
+      tempering: "Tempering",
+      waiting: "Waiting",
+      discharged: "Discharged",
+      forced: "Forced",
+      off: "Off",
+      no_reading: "No reading",
+    },
+  },
+};
+
+const STATE_COLORS = {
+  charging: "#4caf50",
+  tempering: "#26c6da",
+  waiting: "#ffc107",
+  discharged: "#42a5f5",
+  forced: "#ff9800",
+  off: "#9e9e9e",
+  no_reading: "#ef5350",
+};
+
+const STYLE = `
+:host {
+  display: block;
+  min-height: 100vh;
+  background: var(--primary-background-color, #111111);
+  color: var(--primary-text-color, #e1e1e1);
+  font-family: var(--paper-font-body1_-_font-family, Roboto, system-ui, sans-serif);
+  --gs-card: var(--ha-card-background, var(--card-background-color, #1c1c1c));
+  --gs-border: var(--divider-color, rgba(225, 225, 225, 0.12));
+  --gs-muted: var(--secondary-text-color, #9e9e9e);
+  --gs-primary: var(--primary-color, #03a9f4);
+  --gs-radius: var(--ha-card-border-radius, 12px);
+}
+.toolbar {
+  display: flex; align-items: center; gap: 4px; height: 56px; padding: 0 12px;
+  background: var(--app-header-background-color, var(--primary-background-color, #111111));
+  color: var(--app-header-text-color, var(--primary-text-color, #e1e1e1));
+  border-bottom: 1px solid var(--app-header-border-bottom, var(--gs-border));
+  box-sizing: border-box; font-size: 20px;
+}
+.toolbar .name { margin-left: 8px; }
+main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 20px; }
+header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+h1 { margin: 0; font-size: 28px; font-weight: 400; }
+.intro { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--gs-muted); max-width: 560px; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+button { font-family: inherit; }
+.pill { height: 40px; min-width: 44px; padding: 0 20px; border-radius: 20px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.pill.outline { border: 1px solid var(--outline-color, #5f5f5f); background: transparent; color: var(--gs-primary); }
+.pill.filled { border: none; background: var(--gs-primary); color: var(--text-primary-color, #fff); }
+.pill.manage { display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; }
+.pill.manage span { display: flex; }
+.pill:disabled { opacity: 0.45; cursor: default; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 640px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.card { background: var(--gs-card); border: 1px solid var(--gs-border); border-radius: var(--gs-radius); }
+.stat { padding: 14px 16px; }
+.stat .label { font-size: 12px; color: var(--gs-muted); }
+.stat .value { font-size: 22px; margin-top: 4px; }
+ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+li { padding: 10px 12px 10px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; transition: background 0.15s; }
+li:hover { background: var(--secondary-background-color, #242424); }
+li.dragging { opacity: 0.4; }
+li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
+.handle { cursor: grab; color: var(--gs-muted); display: flex; padding: 8px 2px; touch-action: none; }
+.pos { width: 36px; height: 36px; border-radius: 50%; background: var(--secondary-background-color, #2e2e2e); display: flex; align-items: center; justify-content: center; font-weight: 500; flex: none; }
+.who { flex: 1 1 200px; min-width: 0; }
+.who .name { font-size: 16px; font-weight: 500; }
+.who .detail { font-size: 13px; color: var(--gs-muted); margin-top: 2px; }
+.chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.power { font-size: 14px; font-weight: 500; width: 72px; text-align: right; }
+.arrows { display: flex; gap: 2px; }
+.meta { display: contents; }
+@media (max-width: 640px) {
+  li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 6px; align-items: center; padding: 8px 4px; }
+  .handle { grid-column: 1; grid-row: 1 / span 2; }
+  .pos { grid-column: 2; grid-row: 1 / span 2; width: 32px; height: 32px; }
+  .who { grid-column: 3; grid-row: 1; }
+  .meta { display: flex; align-items: center; gap: 10px; grid-column: 3; grid-row: 2; }
+  .power { width: auto; text-align: left; }
+  .arrows { grid-column: 4; grid-row: 1 / span 2; flex-direction: column; gap: 0; }
+  .icon { width: 40px; height: 40px; }
+}
+.icon { width: 44px; height: 44px; border: none; background: transparent; border-radius: 50%; color: var(--primary-text-color, #e1e1e1); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.icon:hover:not(:disabled) { background: rgba(127, 127, 127, 0.16); }
+.icon:disabled { opacity: 0.25; cursor: default; }
+.legend { padding: 16px 18px; }
+.legend .label { font-size: 13px; color: var(--gs-muted); margin-bottom: 10px; }
+.legend .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.message { padding: 24px; color: var(--gs-muted); }
+.error { color: var(--error-color, #ef5350); font-size: 14px; }
+`;
+
+const ICON_UP = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/></svg>';
+const ICON_GEAR = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97s-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1s.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64z"/></svg>';
+const ICON_DOWN = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>';
+const ICON_DRAG = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4m6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4M9 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4m6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4m-6 7a2 2 0 1 1 0 4 2 2 0 0 1 0-4m6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4"/></svg>';
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "html") node.innerHTML = value; // static icons only
+    else if (value !== false && value != null) node.setAttribute(key, value === true ? "" : value);
+  }
+  for (const child of children) {
+    if (child != null) node.append(child);
+  }
+  return node;
+}
+
+function chip(state, t) {
+  const color = STATE_COLORS[state] || STATE_COLORS.off;
+  const node = el("span", { class: "chip" }, t.states[state] || state);
+  node.style.color = color;
+  node.style.background = color + "26";
+  node.style.border = "1px solid " + color + "66";
+  return node;
+}
+
+function watts(value) {
+  return value == null ? "—" : Math.round(value) + " W";
+}
+
+function degrees(value) {
+  return value == null ? null : value.toFixed(1).replace(".", ",") + " °C";
+}
+
+class GausSolarPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._data = null;
+    this._order = null; // local order while editing; null = not edited
+    this._error = null;
+    this._notLoaded = false;
+    this._dragId = null;
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (this._menu) this._menu.hass = hass;
+    if (first) this._subscribe();
+  }
+
+  set narrow(narrow) {
+    this._narrow = narrow;
+    if (this._menu) this._menu.narrow = narrow;
+  }
+
+  get _t() {
+    const lang = (this._hass && this._hass.language) || "en";
+    return TEXT[lang.split("-")[0]] || TEXT.en;
+  }
+
+  connectedCallback() {
+    if (this._hass && !this._unsub) this._subscribe();
+    this._render();
+  }
+
+  disconnectedCallback() {
+    if (this._unsub) {
+      this._unsub.then((unsub) => unsub()).catch(() => {});
+      this._unsub = null;
+    }
+  }
+
+  _subscribe() {
+    if (!this.isConnected || this._unsub) return;
+    this._unsub = this._hass.connection.subscribeMessage(
+      (data) => {
+        this._data = data;
+        this._notLoaded = false;
+        // Never redraw in the middle of a drag: it would cancel it.
+        if (this._dragId) this._pending = true;
+        else this._render();
+      },
+      { type: "gaussolar/subscribe" }
+    );
+    this._unsub.catch(() => {
+      this._unsub = null;
+      this._notLoaded = true;
+      this._render();
+    });
+  }
+
+  get _ids() {
+    return this._order || (this._data ? this._data.consumers.map((c) => c.id) : []);
+  }
+
+  _move(index, delta) {
+    const ids = this._ids.slice();
+    const target = index + delta;
+    if (target < 0 || target >= ids.length) return;
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    // Keep keyboard focus on the same arrow of the moved consumer.
+    this._focus = ids[target] + (delta < 0 ? ":up" : ":down");
+    this._setOrder(ids);
+  }
+
+  _setOrder(ids) {
+    const saved = this._data.consumers.map((c) => c.id);
+    this._order = ids.join() === saved.join() ? null : ids;
+    this._error = null;
+    this._render();
+  }
+
+  async _save() {
+    if (!this._order) return;
+    try {
+      await this._hass.connection.sendMessagePromise({
+        type: "gaussolar/reorder",
+        order: this._order,
+      });
+      this._order = null;
+      this._error = null;
+    } catch (err) {
+      this._error = this._t.saveError + (err && err.message ? ": " + err.message : "");
+    }
+    this._render();
+  }
+
+  _render() {
+    const t = this._t;
+    const root = this.shadowRoot;
+    root.textContent = "";
+    root.append(el("style", {}, STYLE));
+
+    this._menu = document.createElement("ha-menu-button");
+    this._menu.hass = this._hass;
+    this._menu.narrow = this._narrow;
+    root.append(el("div", { class: "toolbar" }, this._menu, el("span", { class: "name" }, "GausSolar")));
+
+    const main = el("main");
+    root.append(main);
+    if (this._notLoaded || !this._data) {
+      main.append(el("div", { class: "message" }, this._notLoaded ? t.notLoaded : ""));
+      return;
+    }
+    const data = this._data;
+    const edited = this._order !== null;
+
+    main.append(
+      el(
+        "header",
+        {},
+        el("div", {}, el("h1", {}, t.title), el("p", { class: "intro" }, t.intro)),
+        el(
+          "div",
+          { class: "actions" },
+          el("button", { type: "button", class: "pill outline manage", onclick: () => this._navigate("/config/integrations/integration/gaussolar") }, el("span", { html: ICON_GEAR }), t.manage),
+          el("button", { type: "button", class: "pill outline", disabled: !edited, onclick: () => this._setOrder(data.consumers.map((c) => c.id)) }, t.undo),
+          el("button", { type: "button", class: "pill filled", disabled: !edited, onclick: () => this._save() }, edited ? t.save : t.saved)
+        )
+      )
+    );
+    if (this._error) main.append(el("div", { class: "error", role: "alert" }, this._error));
+
+    let battery = t.noBattery;
+    if (data.has_battery) {
+      battery = data.battery_pct == null ? "—" : Math.round(data.battery_pct) + " %";
+      if (data.battery_low) battery += " · " + t.low;
+    }
+    const stat = (label, value) => el("div", { class: "card stat" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value));
+    main.append(
+      el(
+        "div",
+        { class: "stats" },
+        stat(t.production, watts(data.production_w)),
+        stat(t.committed, watts(data.committed_power_w)),
+        stat(t.battery, battery),
+        stat(t.atOnce, data.battery_low ? String(data.low_battery_max_loads) : t.noLimit)
+      )
+    );
+
+    const byId = Object.fromEntries(data.consumers.map((c) => [c.id, c]));
+    const ids = this._ids.filter((id) => byId[id]);
+    if (!ids.length) {
+      main.append(el("div", { class: "card message" }, t.empty));
+    } else {
+      const list = el("ol", { "aria-label": t.title });
+      ids.forEach((id, index) => list.append(this._row(byId[id], index, ids.length, t)));
+      main.append(list);
+    }
+
+    const legend = el("div", { class: "chips" });
+    for (const state of Object.keys(STATE_COLORS)) legend.append(chip(state, t));
+    main.append(el("section", { class: "card legend", "aria-label": t.legend }, el("div", { class: "label" }, t.legend), legend));
+
+    if (this._focus) {
+      const target = root.querySelector('[data-focus="' + CSS.escape(this._focus) + '"]');
+      this._focus = null;
+      if (target && !target.disabled) target.focus();
+    }
+  }
+
+  _navigate(path) {
+    history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  _row(c, index, count, t) {
+    const parts = [t[c.kind] || c.kind];
+    if (c.area) parts.push(c.area);
+    const room = degrees(c.room_temp_c);
+    const internal = degrees(c.internal_temp_c);
+    if (room) parts.push(room + " " + t.room);
+    if (internal) parts.push(internal + " " + t.internal);
+    if (c.mode === "forced") parts.push(t.forced_mode);
+    if (c.mode === "off") parts.push(t.off_mode);
+
+    const row = el(
+      "li",
+      { class: "card", draggable: "true", "data-id": c.id },
+      el("span", { class: "handle", html: ICON_DRAG }),
+      el("div", { class: "pos" }, String(index + 1)),
+      el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail" }, parts.join(" · "))),
+      el("div", { class: "meta" }, chip(c.state, t), el("div", { class: "power" }, watts(c.power_w))),
+      el(
+        "div",
+        { class: "arrows" },
+        el("button", { type: "button", class: "icon", html: ICON_UP, "data-focus": c.id + ":up", disabled: index === 0, "aria-label": t.up + " " + c.name, onclick: () => this._move(index, -1) }),
+        el("button", { type: "button", class: "icon", html: ICON_DOWN, "data-focus": c.id + ":down", disabled: index === count - 1, "aria-label": t.down + " " + c.name, onclick: () => this._move(index, 1) })
+      )
+    );
+    row.addEventListener("dragstart", (ev) => {
+      this._dragId = c.id;
+      row.classList.add("dragging");
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", c.id);
+    });
+    row.addEventListener("dragend", () => {
+      this._dragId = null;
+      row.classList.remove("dragging");
+      if (this._pending) {
+        this._pending = false;
+        this._render();
+      }
+    });
+    row.addEventListener("dragover", (ev) => {
+      if (!this._dragId || this._dragId === c.id) return;
+      ev.preventDefault();
+      row.classList.add("over");
+    });
+    row.addEventListener("dragleave", () => row.classList.remove("over"));
+    row.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      row.classList.remove("over");
+      const from = this._dragId;
+      if (!from || from === c.id) return;
+      const ids = this._ids.filter((id) => id !== from);
+      ids.splice(ids.indexOf(c.id) + (this._ids.indexOf(from) < index ? 1 : 0), 0, from);
+      this._setOrder(ids);
+    });
+    return row;
+  }
+}
+
+if (!customElements.get("gaussolar-panel")) {
+  customElements.define("gaussolar-panel", GausSolarPanel);
+}
