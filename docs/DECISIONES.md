@@ -26,11 +26,11 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 | Botón STOP | Deja de dar órdenes a los automatismos. Lo que esté encendido sigue encendido. No arranca ninguna carga nueva mientras STOP esté activo. Al quitarlo se reanuda el funcionamiento normal. |
 | Simultaneidades con batería baja | Por debajo del umbral de batería (por defecto 50 %): **1 carga a la vez**. El umbral y el número de cargas son **configurables por instalación**, no valores fijos. Objetivo: tras días de poca producción, priorizar cargar la batería antes que dar calor, aunque se pase algo de frío. Quien tenga más batería podrá bajar el umbral. Si el sensor de batería existe pero no está disponible, se trata como batería baja. Si la batería baja del umbral con varias cargas encendidas (por ejemplo, porque la lavadora la ha drenado), se **recorta hasta el límite**: tras **1 minuto seguido** por debajo se apaga la última que entró, y así una por minuto. Mientras la batería esté baja y se haya alcanzado el límite, no arranca nada y la espera de 10 minutos no corre. Al volver a estar en el umbral o por encima, se permiten más cargas, cada una con su regla normal de 10 minutos. |
 | Temperatura ambiente | Se **ignora la mínima** (no se mantiene un mínimo de confort con red). La **máxima** es un veto por instancia (**23 °C** por defecto, configurable; decidido): si la sonda de estancia la alcanza, un radiador en modo Carga no se enciende, ni siquiera de noche, porque para el calor excesivo ya está el aire acondicionado. Sin sonda de estancia no hay veto. Este veto solo se aplica a calentar (modo Carga). La gestión de temperatura de los aires acondicionados se define en su fase posterior y puede funcionar distinto; no se diseña ahora. |
-| Arranque del Templar | Mismo criterio que la Carga: espera de 10 min, margen de 1,25 × `P_nom`, batería y simultaneidad, según su posición en la lista de prioridades. Cada radiador tiene su propio objetivo de temperatura interna (opciones habituales 30, 60, 90 y 125 °C), para templar más o menos, o para dar poca temperatura a varias habitaciones en lugar de calentar fuerte una sola. El veto por temperatura ambiente máxima solo se aplica a la Carga. La finalidad (Carga o Templar) se configura en cada instancia. |
+| Arranque del Templar | Mismo criterio que la Carga: espera de 10 min, margen de 1,25 × `P_nom`, batería y simultaneidad, según su posición en la lista de prioridades. Cada radiador tiene su propio objetivo de temperatura interna (opciones habituales 30, 60, 90 y 125 °C), para templar más o menos, o para dar poca temperatura a varias habitaciones en lugar de calentar fuerte una sola. El veto por temperatura ambiente máxima solo se aplica a la Carga. La finalidad (Carga o Templar) y el objetivo de templado **no se fijan en el alta**: se eligen en el día a día desde el panel, para cada acumulador. Ejemplo: con habitaciones de invitados vacías, un acumulador en Carga arriba en la lista y tres en Templar a 30 °C debajo; cada uno pasa a Descarga al llegar a su objetivo y deja el hueco al siguiente, así ninguno se queda toda la energía. Hasta que exista el panel, todos funcionan en Carga. |
 | Sonda interna del radiador | Solo se usa en modo **Templar**, con objetivos de 30, 60, 90 o 125 °C. En modo Carga no manda: el acumulador carga hasta que su termostato corta (consumo por debajo de 1/10). Por encima de unos 125 °C o con lectura no disponible, la lectura es inválida: nunca se interpreta como frío, y el consumidor pasa a Sin lectura. Al alcanzar el objetivo, pasa a **Descarga** hasta el reinicio de ciclo; si ya está en el objetivo antes de arrancar, pasa a Descarga sin encenderse. |
 | Días sin sol suficiente | No se enciende nada. Si hace demasiado frío y no hay batería ni producción, se tira de red de forma manual, o con una futura fuente de red/tarifa. Se prefiere pasar algo de frío antes que descargar la batería. |
 | Cifras configurables | Ninguna cifra de la instalación (potencias, capacidad de batería, consumo base) puede quedar fija en el código: las instalaciones crecen (más batería, más potencia fotovoltaica). |
-| Aires acondicionados | **Fase posterior, pero dentro del alcance.** Incluye equipos multisplit con una sola medida de consumo: el consumo medido se reparte entre las unidades/termostatos activos (1/N). El medidor compartido **solo** se permite en aires acondicionados; radiadores y termo llevan siempre medidor propio (con un medidor compartido, la regla de 1/10 no sabría cuál de ellos ha terminado). En verano arrancan según la producción. En invierno, el calor va siempre primero a los acumuladores. |
+| Aires acondicionados | **Fase posterior, pero dentro del alcance.** Incluye equipos multisplit con una sola medida de consumo: el consumo medido se reparte entre las unidades/termostatos activos (1/N). El formulario permite que varios consumidores compartan un medidor (pensado sobre todo para los aires). En radiadores y termo se recomienda medidor propio: con un medidor compartido, la regla de 1/10 no sabría cuál de ellos ha terminado. En verano arrancan según la producción. En invierno, el calor va siempre primero a los acumuladores. |
 | Alcance | Extensión pública (HACS): el diseño debe ser general, con textos en español e inglés. |
 | Entradas globales | Genéricas, sin depender de ninguna marca: producción solar (uno o varios sensores de potencia; si son varios, se suman), batería opcional (% de carga) y consumo base fijo configurable. Una instalación sin comunicación con el inversor puede usar un medidor propio en la línea de producción. Se aceptan W y kW. El selector solo ofrece sensores con `device_class: power`. Detalle en «Modelo de datos». |
 | Producción no disponible | Si el sensor de producción no está disponible, **nunca se interpreta como cero**: no se arranca ninguna carga nueva. Lo que ya está encendido sigue encendido durante **5 minutos** (configurable); si pasado ese tiempo la producción sigue sin estar disponible, se apaga todo a la vez. Los 5 minutos sirven para no reaccionar a microcortes de comunicación; esa energía la cubre la batería. Mientras no hay lectura no se aplica el corte de 1 minuto, porque no se sabe cuánto se produce. Si la lectura vuelve antes de los 5 minutos, no se apaga nada. |
@@ -53,10 +53,12 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 
 ### Entradas globales (una vez por instalación)
 
+Se piden al instalar GausSolar y se pueden cambiar después con «Reconfigurar» (por ejemplo, al añadir un inversor). El formulario comprueba que cada sensor existe y tiene la unidad correcta; un sensor no disponible se acepta si su unidad es conocida.
+
 | Campo | Tipo | Obligatorio | Reglas |
 |---|---|---|---|
 | Producción solar | Lista de entidades `sensor` (una o varias) | Sí, al menos una | El selector solo ofrece sensores con `device_class: power`. Unidad W o kW; internamente se trabaja en W. Si hay varios, se suman. Puede ser el inversor o un medidor propio en la línea de producción. Si no está disponible, nunca vale cero: no se arranca nada nuevo. Con varios sensores, basta con que uno no esté disponible para que la producción total se considere no disponible. |
-| Batería | Entidad `sensor` (% de carga) | No | Sin sensor de batería no se aplican las reglas de batería baja. Si el sensor existe pero no está disponible, se trata como batería baja: se aplica el límite de cargas simultáneas con batería baja (por defecto 1 carga a la vez). |
+| Batería | Entidad `sensor` (% de carga) | No | El selector solo ofrece sensores con `device_class: battery` y se exige la unidad %. Sin sensor de batería no se aplican las reglas de batería baja. Si el sensor existe pero no está disponible, se trata como batería baja: se aplica el límite de cargas simultáneas con batería baja (por defecto 1 carga a la vez). |
 | Consumo base | Número (W) | Sí | Potencia fija de la casa que no gestiona GausSolar. Configurable. |
 | Umbral de batería baja | Número (%) | Sí | Por defecto 50 %. Solo se usa si hay sensor de batería. |
 | Cargas simultáneas con batería baja | Número entero | Sí | Por defecto 1. |
@@ -70,22 +72,32 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 
 ### Por consumidor
 
+Cada consumidor se da de alta con el botón «Añadir consumidor» de la página de GausSolar y se puede editar o borrar después. Cada consumidor es individual y exclusivo; más adelante se podrán agrupar, pero cada uno seguirá siendo independiente. El alta solo recoge cómo está conectado el aparato y parte de su **dispositivo** de Home Assistant (por ejemplo, su Shelly), en cuatro pasos:
+
+1. **Qué y cuál:** tipo (carga resistiva o acumulador), nombre, zona y dispositivo.
+2. **Relé, medidor y potencia:** se proponen el relé y el medidor del dispositivo; se pueden cambiar. La potencia nominal aparece vacía y hay que escribirla.
+3. **Sonda interna** (solo acumuladores): se elige entre las sondas de temperatura del dispositivo (nunca la temperatura del propio chip), cada una con su lectura de ese momento, o «No tiene sonda interna». Como los formularios de Home Assistant no se actualizan solos, la opción «Volver a leer las temperaturas» muestra de nuevo el paso con lecturas frescas: se toca una sonda con la mano y se ve cuál sube. Si una sonda está al menos 10 °C más caliente que las demás, se propone como interna.
+4. **Sonda de ambiente** (solo acumuladores, opcional): cualquier sonda de temperatura que no sea interna; se propone por eliminación la otra sonda del dispositivo. Puede ser una sonda propia de la habitación, más precisa.
+
+Los desplegables ocultan lo que no se puede elegir: los relés de otros consumidores; las sondas internas de otros consumidores (y las que otros usan como ambiente) en el paso 3; todas las sondas internas en el paso 4. El medidor y la sonda de ambiente sí se pueden compartir. Al editar un consumidor, sus propias entidades siguen apareciendo. Unidades: W o kW en el medidor, °C en las sondas.
+
 | Campo | Tipo | Obligatorio | Reglas |
 |---|---|---|---|
 | Nombre | Texto | Sí | Por ejemplo, «Radiador 3». |
 | Zona | Zona de Home Assistant | No | Para ordenar y agrupar en el panel. |
-| Tipo | Termo, radiador sencillo, acumulador, aire acondicionado | Sí | |
-| Qué lo enciende | Entidad `switch` (relé) o, en aires, `climate` | Sí | |
-| Medidor de consumo | Entidad `sensor` con `device_class: power` | Casi siempre | Propio en radiadores y termo; compartido solo en aires (reparto 1/N). Sin medidor no se aplica la regla de 1/10. |
-| Sonda interna | Entidad `sensor` de temperatura | Solo en Templar | Lectura inválida por encima de 125 °C o no disponible. |
-| Sonda de ambiente | Entidad `sensor` de temperatura | No | Para el veto de temperatura máxima; puede estar en otra zona. |
-| Potencia nominal | Número (W) | Sí | Mayor que 0. |
-| Finalidad | Carga o Templar | Sí | Templar exige sonda interna y objetivo (30, 60, 90 o 125 °C). |
-| Modo | Automático, Forzado o Apagado | Sí | |
-| Umbral de la regla de 1/10 | Porcentaje | Sí | Por defecto 10 %. |
-| Temperatura ambiente máxima | Número (°C) | No | Por defecto 23 °C; solo en Carga. |
+| Tipo | Carga resistiva o acumulador | Sí | **Carga resistiva:** termo o radiador sencillo; solo relé y medidor, siempre en Carga. **Acumulador:** radiador de acumulación; si tiene sonda interna, se puede templar. El aire acondicionado se añade en una fase posterior como tercer tipo, junto con su medidor compartido y el control por `climate`. |
+| Dispositivo | Dispositivo de Home Assistant | Sí | El que tiene el relé (por ejemplo, su Shelly). Sirve para proponer el relé, el medidor y las sondas. |
+| Qué lo enciende | Entidad `switch` (relé) o, en aires, `climate` | Sí | Un relé pertenece a un solo consumidor. |
+| Medidor de consumo | Entidad `sensor` con `device_class: power` | Casi siempre | Se puede compartir entre consumidores (en aires, reparto 1/N). En radiadores y termo se recomienda propio. Sin medidor no se aplica la regla de 1/10. |
+| Sonda interna | Entidad `sensor` de temperatura (°C) del dispositivo | No (solo acumuladores) | Exclusiva de un consumidor. Permite templar desde el panel y mostrar la temperatura; un acumulador sin sonda interna solo funciona en Carga. Lectura inválida por encima de 125 °C o no disponible. |
+| Sonda de ambiente | Entidad `sensor` de temperatura (°C) | No (solo acumuladores) | Para el veto de temperatura máxima; puede estar en otra zona y compartirse. Nunca una sonda interna. |
+| Potencia nominal | Número (W) | Sí | Aparece vacía. Mínimo **500 W**: por debajo, el formulario da un error. |
+| Finalidad | Carga o Templar | No se pide en el alta | Se elige en el panel, solo para acumuladores, junto con el objetivo de templado (30, 60, 90 o 125 °C). Por defecto, Carga. |
+| Modo | Automático, Forzado o Apagado | Sí | No se pide en el alta: se cambia en el día a día desde un desplegable de cada consumidor en el panel. |
+| Umbral de la regla de 1/10 | Porcentaje | No se pide en el alta | Se guarda con el 10 % por defecto y se podrá personalizar desde el panel. Al editar el consumidor se conserva el valor que tenga. |
+| Temperatura ambiente máxima | Número (°C) | No se pide en el alta | Solo acumuladores y solo en Carga. Se guarda con 23 °C por defecto y se podrá personalizar desde el panel. Una carga resistiva (por ejemplo, un termo) no la tiene. |
 
-La prioridad no se escribe a mano: sale del orden en el panel de prioridades.
+La prioridad no se escribe a mano: sale del orden en el panel de prioridades. Mientras no exista el panel, la prioridad es el orden de alta: el primer consumidor añadido es el de más prioridad.
 
 ## Tipos de carga (qué se define en cada instancia)
 

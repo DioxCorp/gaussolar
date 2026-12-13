@@ -1,20 +1,615 @@
-"""Config flow for GausSolar (placeholder: single instance, no options yet)."""
+"""Config flow for GausSolar.
+
+The config entry (single instance) holds the global inputs: production
+sensor(s), an optional battery state-of-charge sensor and the fixed base
+load. Each load ("consumidor") is a config subentry of type "consumer".
+"""
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from typing import Any
 
-from .const import DOMAIN
+import voluptuous as vol
+from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentry,
+    ConfigSubentryFlow,
+    SubentryFlowResult,
+)
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import selector
+
+from .const import (
+    BATTERY_UNIT,
+    CONF_AREA,
+    CONF_BASE_LOAD_W,
+    CONF_BATTERY_SENSOR,
+    CONF_CUTOFF_PCT,
+    CONF_DEVICE,
+    CONF_INTERNAL_TEMP_SENSOR,
+    CONF_KIND,
+    CONF_MAX_ROOM_TEMP_C,
+    CONF_NAME,
+    CONF_NOMINAL_POWER_W,
+    CONF_POWER_SENSOR,
+    CONF_PRODUCTION_SENSORS,
+    CONF_ROOM_TEMP_SENSOR,
+    CONF_SWITCH,
+    DEFAULT_CUTOFF_PCT,
+    DEFAULT_MAX_ROOM_TEMP_C,
+    DOMAIN,
+    KIND_STORAGE_HEATER,
+    KINDS,
+    MAX_BASE_LOAD_W,
+    MAX_NOMINAL_POWER_W,
+    MIN_NOMINAL_POWER_W,
+    POWER_UNITS,
+    PROBE_HOTTER_BY_C,
+    PROBE_NONE,
+    PROBE_REFRESH,
+    SUBENTRY_CONSUMER,
+    TEMPERATURE_UNIT,
+)
+
+
+SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_PRODUCTION_SENSORS): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor",
+                device_class=SensorDeviceClass.POWER,
+                multiple=True,
+            )
+        ),
+        vol.Optional(CONF_BATTERY_SENSOR): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor", device_class=SensorDeviceClass.BATTERY
+            )
+        ),
+        vol.Required(CONF_BASE_LOAD_W): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0,
+                max=MAX_BASE_LOAD_W,
+                step=10,
+                unit_of_measurement="W",
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        ),
+    }
+)
+
+
+def _unit_of(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Unit of a sensor, from the registry or, failing that, its state.
+
+    The registry keeps the unit even while the sensor is unavailable.
+    """
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is not None and entry.unit_of_measurement:
+        return entry.unit_of_measurement
+    state = hass.states.get(entity_id)
+    if state is None:
+        return None
+    return state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+
+
+def _validate(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]:
+    """Check every selected entity exists and has a usable unit."""
+    errors: dict[str, str] = {}
+    sensors = user_input.get(CONF_PRODUCTION_SENSORS) or []
+    if not sensors:
+        errors[CONF_PRODUCTION_SENSORS] = "production_required"
+    elif len(set(sensors)) != len(sensors):
+        errors[CONF_PRODUCTION_SENSORS] = "production_duplicated"
+    else:
+        for entity_id in sensors:
+            unit = _unit_of(hass, entity_id)
+            if unit is None:
+                errors[CONF_PRODUCTION_SENSORS] = "entity_not_found"
+                break
+            if unit not in POWER_UNITS:
+                errors[CONF_PRODUCTION_SENSORS] = "invalid_power_unit"
+                break
+
+    battery = user_input.get(CONF_BATTERY_SENSOR)
+    if battery:
+        unit = _unit_of(hass, battery)
+        if unit is None:
+            errors[CONF_BATTERY_SENSOR] = "entity_not_found"
+        elif unit != BATTERY_UNIT:
+            errors[CONF_BATTERY_SENSOR] = "invalid_battery_unit"
+    return errors
+
+
+def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
+    data = {
+        CONF_PRODUCTION_SENSORS: list(user_input[CONF_PRODUCTION_SENSORS]),
+        CONF_BASE_LOAD_W: float(user_input[CONF_BASE_LOAD_W]),
+    }
+    if user_input.get(CONF_BATTERY_SENSOR):
+        data[CONF_BATTERY_SENSOR] = user_input[CONF_BATTERY_SENSOR]
+    return data
 
 
 class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle the initial setup."""
+    """Set up GausSolar, or change its global inputs (reconfigure)."""
 
     VERSION = 1
 
-    async def async_step_user(self, user_input=None) -> ConfigFlowResult:
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        return {SUBENTRY_CONSUMER: ConsumerSubentryFlow}
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="GausSolar", data={})
-        return self.async_show_form(step_id="user")
+            errors = _validate(self.hass, user_input)
+            if not errors:
+                return self.async_create_entry(
+                    title="GausSolar", data=_clean(user_input)
+                )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(
+                SCHEMA, user_input or {}
+            ),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            errors = _validate(self.hass, user_input)
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    entry, data=_clean(user_input)
+                )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                SCHEMA, user_input or dict(entry.data)
+            ),
+            errors=errors,
+        )
+
+
+
+# --- Consumers (config subentries) -----------------------------------------
+#
+# The form only asks how an appliance is wired, starting from its Home
+# Assistant device:
+#   1. type, name, area and device;
+#   2. relay, meter and nominal power (prefilled from the device);
+#   3. storage heaters: internal probe, chosen among the device's probes,
+#      shown with their current reading;
+#   4. storage heaters: room probe (any temperature sensor that is not an
+#      internal probe; may be shared).
+# The 1/10 threshold and the max room temperature are stored with their
+# defaults and changed later in the panel; so are Charge/Temper and the
+# temper target. Until the panel exists, every consumer runs in Charge.
+
+
+def _device_sensors(
+    hass: HomeAssistant, device_id: str, domain: str, device_class: str | None
+) -> list[str]:
+    """Enabled, non-diagnostic entities of a device (e.g. not the chip
+    temperature of a Shelly)."""
+    found = []
+    for entry in er.async_entries_for_device(er.async_get(hass), device_id):
+        if entry.domain != domain or entry.entity_category is not None:
+            continue
+        if device_class is not None:
+            if (entry.device_class or entry.original_device_class) != device_class:
+                continue
+        found.append(entry.entity_id)
+    return sorted(found)
+
+
+def _celsius(hass: HomeAssistant, entity_id: str) -> float | None:
+    state = hass.states.get(entity_id)
+    if state is None:
+        return None
+    try:
+        return float(state.state)
+    except ValueError:
+        return None
+
+
+def _check_unit(
+    hass: HomeAssistant, entity_id: str, allowed: tuple[str, ...], error: str
+) -> str | None:
+    unit = _unit_of(hass, entity_id)
+    if unit is None:
+        return "entity_not_found"
+    if unit not in allowed:
+        return error
+    return None
+
+
+class ConsumerSubentryFlow(ConfigSubentryFlow):
+    """Add or edit one consumer: a resistive load or a storage heater."""
+
+    def __init__(self) -> None:
+        self._data: dict[str, Any] = {}
+        self._previous: dict[str, Any] = {}
+
+    # -- helpers ----------------------------------------------------------
+
+    def _other_consumers(self) -> list[ConfigSubentry]:
+        own = (
+            self._reconfigure_subentry_id
+            if self.source == SOURCE_RECONFIGURE
+            else None
+        )
+        return [
+            sub
+            for sub in self._get_entry().subentries.values()
+            if sub.subentry_type == SUBENTRY_CONSUMER and sub.subentry_id != own
+        ]
+
+    def _used_by_others(self, *keys: str) -> set[str]:
+        return {
+            sub.data[key]
+            for sub in self._other_consumers()
+            for key in keys
+            if sub.data.get(key)
+        }
+
+    def _same_device(self) -> bool:
+        return self._previous.get(CONF_DEVICE) == self._data[CONF_DEVICE]
+
+    # -- step 1: type, name, area, device ---------------------------------
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._step_start("user", user_input)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        if not self._previous:
+            subentry = self._get_reconfigure_subentry()
+            self._previous = {**subentry.data, CONF_NAME: subentry.title}
+        return await self._step_start("reconfigure", user_input)
+
+    async def _step_start(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = user_input.get(CONF_NAME, "").strip()
+            if not name:
+                errors[CONF_NAME] = "name_required"
+            elif any(
+                sub.title.casefold() == name.casefold()
+                for sub in self._other_consumers()
+            ):
+                errors[CONF_NAME] = "name_in_use"
+            if dr.async_get(self.hass).async_get(user_input[CONF_DEVICE]) is None:
+                errors[CONF_DEVICE] = "device_not_found"
+            if not errors:
+                self._data = {
+                    CONF_NAME: name,
+                    CONF_KIND: user_input[CONF_KIND],
+                    CONF_DEVICE: user_input[CONF_DEVICE],
+                }
+                if user_input.get(CONF_AREA):
+                    self._data[CONF_AREA] = user_input[CONF_AREA]
+                return await self.async_step_appliance()
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_KIND): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=list(KINDS),
+                        translation_key=CONF_KIND,
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                ),
+                vol.Required(CONF_NAME): selector.TextSelector(),
+                vol.Optional(CONF_AREA): selector.AreaSelector(),
+                vol.Required(CONF_DEVICE): selector.DeviceSelector(
+                    selector.DeviceSelectorConfig(
+                        entity=selector.EntityFilterSelectorConfig(domain="switch")
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or self._previous
+            ),
+            errors=errors,
+        )
+
+    # -- step 2: relay, meter, nominal power ------------------------------
+
+    def _appliance_suggestions(self) -> dict[str, Any]:
+        if self._same_device():
+            return self._previous
+        device = self._data[CONF_DEVICE]
+        taken = self._used_by_others(CONF_SWITCH)
+        suggested: dict[str, Any] = {}
+        switches = [
+            e for e in _device_sensors(self.hass, device, "switch", None)
+            if e not in taken
+        ]
+        if switches:
+            suggested[CONF_SWITCH] = switches[0]
+        meters = _device_sensors(
+            self.hass, device, "sensor", SensorDeviceClass.POWER
+        )
+        if meters:
+            suggested[CONF_POWER_SENSOR] = meters[0]
+        if CONF_NOMINAL_POWER_W in self._previous:
+            suggested[CONF_NOMINAL_POWER_W] = self._previous[CONF_NOMINAL_POWER_W]
+        return suggested
+
+    async def async_step_appliance(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        taken = self._used_by_others(CONF_SWITCH)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            switch = user_input[CONF_SWITCH]
+            if self.hass.states.get(switch) is None and (
+                er.async_get(self.hass).async_get(switch) is None
+            ):
+                errors[CONF_SWITCH] = "entity_not_found"
+            elif switch in taken:
+                errors[CONF_SWITCH] = "switch_in_use"
+            meter = user_input.get(CONF_POWER_SENSOR)
+            if meter:
+                error = _check_unit(
+                    self.hass, meter, POWER_UNITS, "invalid_power_unit"
+                )
+                if error:
+                    errors[CONF_POWER_SENSOR] = error
+            power = float(user_input[CONF_NOMINAL_POWER_W])
+            if power < MIN_NOMINAL_POWER_W:
+                errors[CONF_NOMINAL_POWER_W] = "nominal_power_too_low"
+            if not errors:
+                self._data.update(
+                    {
+                        CONF_SWITCH: switch,
+                        CONF_NOMINAL_POWER_W: power,
+                        CONF_CUTOFF_PCT: float(
+                            self._previous.get(CONF_CUTOFF_PCT, DEFAULT_CUTOFF_PCT)
+                        ),
+                    }
+                )
+                if meter:
+                    self._data[CONF_POWER_SENSOR] = meter
+                if self._data[CONF_KIND] == KIND_STORAGE_HEATER:
+                    return await self.async_step_internal_probe()
+                return self._finish()
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_SWITCH): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        domain="switch", exclude_entities=sorted(taken)
+                    )
+                ),
+                vol.Optional(CONF_POWER_SENSOR): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        domain="sensor", device_class=SensorDeviceClass.POWER
+                    )
+                ),
+                vol.Required(CONF_NOMINAL_POWER_W): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        max=MAX_NOMINAL_POWER_W,
+                        step=1,
+                        unit_of_measurement="W",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="appliance",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or self._appliance_suggestions()
+            ),
+            errors=errors,
+            description_placeholders={"name": self._data[CONF_NAME]},
+        )
+
+    # -- step 3: internal probe (storage heaters) -------------------------
+
+    def _probe_candidates(self) -> list[str]:
+        """The device's °C probes that no other consumer uses."""
+        taken = self._used_by_others(
+            CONF_INTERNAL_TEMP_SENSOR, CONF_ROOM_TEMP_SENSOR
+        )
+        found = [
+            e
+            for e in _device_sensors(
+                self.hass,
+                self._data[CONF_DEVICE],
+                "sensor",
+                SensorDeviceClass.TEMPERATURE,
+            )
+            if e not in taken and _unit_of(self.hass, e) == TEMPERATURE_UNIT
+        ]
+        own = self._previous.get(CONF_INTERNAL_TEMP_SENSOR)
+        if own and self._same_device() and own not in found and own not in taken:
+            found.append(own)
+        return found
+
+    def _probe_label(self, entity_id: str) -> str:
+        state = self.hass.states.get(entity_id)
+        name = state.name if state else entity_id
+        value = _celsius(self.hass, entity_id)
+        reading = (
+            f"{value:.1f} {TEMPERATURE_UNIT}"
+            if value is not None
+            else (state.state if state else "?")
+        )
+        return f"{name} · {entity_id} · {reading}"
+
+    def _probe_suggestion(self, candidates: list[str]) -> str | None:
+        own = self._previous.get(CONF_INTERNAL_TEMP_SENSOR)
+        if self._same_device():
+            if own in candidates:
+                return own
+            if self._previous.get(CONF_KIND) == KIND_STORAGE_HEATER and not own:
+                return PROBE_NONE  # It was saved without an internal probe.
+        readings = sorted(
+            (
+                (value, entity_id)
+                for entity_id in candidates
+                if (value := _celsius(self.hass, entity_id)) is not None
+            ),
+            reverse=True,
+        )
+        if len(readings) >= 2 and readings[0][0] - readings[1][0] >= PROBE_HOTTER_BY_C:
+            return readings[0][1]
+        return None
+
+    async def async_step_internal_probe(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        candidates = self._probe_candidates()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            choice = user_input[CONF_INTERNAL_TEMP_SENSOR]
+            if choice == PROBE_REFRESH:
+                user_input = None  # Show the form again with fresh readings.
+            elif choice == PROBE_NONE:
+                self._data.pop(CONF_INTERNAL_TEMP_SENSOR, None)
+                return await self.async_step_room_probe()
+            elif choice not in candidates:
+                errors[CONF_INTERNAL_TEMP_SENSOR] = "probe_in_use"
+            else:
+                self._data[CONF_INTERNAL_TEMP_SENSOR] = choice
+                return await self.async_step_room_probe()
+        options = [
+            selector.SelectOptionDict(value=e, label=self._probe_label(e))
+            for e in candidates
+        ] + [
+            selector.SelectOptionDict(value=PROBE_NONE, label=PROBE_NONE),
+            selector.SelectOptionDict(value=PROBE_REFRESH, label=PROBE_REFRESH),
+        ]
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_INTERNAL_TEMP_SENSOR): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=options,
+                        translation_key="internal_probe",
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                )
+            }
+        )
+        suggestion = self._probe_suggestion(candidates)
+        return self.async_show_form(
+            step_id="internal_probe",
+            data_schema=self.add_suggested_values_to_schema(
+                schema,
+                {CONF_INTERNAL_TEMP_SENSOR: suggestion} if suggestion else {},
+            ),
+            errors=errors,
+            description_placeholders={"name": self._data[CONF_NAME]},
+        )
+
+    # -- step 4: room probe (storage heaters) -----------------------------
+
+    async def async_step_room_probe(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        internal = self._data.get(CONF_INTERNAL_TEMP_SENSOR)
+        blocked = self._used_by_others(CONF_INTERNAL_TEMP_SENSOR)
+        if internal:
+            blocked.add(internal)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            room = user_input.get(CONF_ROOM_TEMP_SENSOR)
+            if room:
+                if room in blocked:
+                    errors[CONF_ROOM_TEMP_SENSOR] = "probe_is_internal"
+                else:
+                    error = _check_unit(
+                        self.hass,
+                        room,
+                        (TEMPERATURE_UNIT,),
+                        "invalid_temperature_unit",
+                    )
+                    if error:
+                        errors[CONF_ROOM_TEMP_SENSOR] = error
+            if not errors:
+                if room:
+                    self._data[CONF_ROOM_TEMP_SENSOR] = room
+                self._data[CONF_MAX_ROOM_TEMP_C] = float(
+                    self._previous.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_MAX_ROOM_TEMP_C)
+                )
+                return self._finish()
+        suggested: dict[str, Any] = {}
+        own = self._previous.get(CONF_ROOM_TEMP_SENSOR)
+        if own and own not in blocked:
+            suggested[CONF_ROOM_TEMP_SENSOR] = own
+        elif not own:
+            # By elimination: the device's other probe, if there is exactly one.
+            rest = [
+                e
+                for e in _device_sensors(
+                    self.hass,
+                    self._data[CONF_DEVICE],
+                    "sensor",
+                    SensorDeviceClass.TEMPERATURE,
+                )
+                if e not in blocked
+                and _unit_of(self.hass, e) == TEMPERATURE_UNIT
+            ]
+            if len(rest) == 1:
+                suggested[CONF_ROOM_TEMP_SENSOR] = rest[0]
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_ROOM_TEMP_SENSOR): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        domain="sensor",
+                        device_class=SensorDeviceClass.TEMPERATURE,
+                        exclude_entities=sorted(blocked),
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="room_probe",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input or suggested
+            ),
+            errors=errors,
+            description_placeholders={"name": self._data[CONF_NAME]},
+        )
+
+    # -- finish -----------------------------------------------------------
+
+    def _finish(self) -> SubentryFlowResult:
+        title = self._data.pop(CONF_NAME)
+        if self.source == SOURCE_RECONFIGURE:
+            return self.async_update_reload_and_abort(
+                self._get_entry(),
+                self._get_reconfigure_subentry(),
+                title=title,
+                data=self._data,
+            )
+        return self.async_create_entry(title=title, data=self._data)

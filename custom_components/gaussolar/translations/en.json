@@ -1,6 +1,148 @@
 {
   "config": {
-    "step": { "user": { "title": "GausSolar", "description": "Set up GausSolar." } },
-    "abort": { "already_configured": "GausSolar is already configured." }
+    "step": {
+      "user": {
+        "title": "GausSolar",
+        "description": "Choose where GausSolar reads solar production and battery, and the house's fixed base load. Loads are added later.",
+        "data": {
+          "production_sensors": "Solar production sensors",
+          "battery_sensor": "Battery state of charge sensor (optional)",
+          "base_load_w": "Base load"
+        },
+        "data_description": {
+          "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
+          "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
+          "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W."
+        }
+      },
+      "reconfigure": {
+        "title": "Change GausSolar global inputs",
+        "description": "Change the production sensors, the battery sensor or the base load.",
+        "data": {
+          "production_sensors": "Solar production sensors",
+          "battery_sensor": "Battery state of charge sensor (optional)",
+          "base_load_w": "Base load"
+        },
+        "data_description": {
+          "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
+          "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
+          "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W."
+        }
+      }
+    },
+    "error": {
+      "production_required": "Select at least one production sensor.",
+      "production_duplicated": "The same sensor is selected twice.",
+      "entity_not_found": "The selected sensor does not exist.",
+      "invalid_power_unit": "Production sensors must report W or kW.",
+      "invalid_battery_unit": "The battery sensor must report %."
+    },
+    "abort": {
+      "already_configured": "GausSolar is already configured.",
+      "reconfigure_successful": "GausSolar has been updated."
+    }
+  },
+  "config_subentries": {
+    "consumer": {
+      "initiate_flow": {
+        "user": "Add consumer",
+        "reconfigure": "Edit consumer"
+      },
+      "entry_type": "Consumer",
+      "step": {
+        "user": {
+          "title": "Add a consumer",
+          "description": "An appliance that GausSolar turns on with solar surplus. Priority follows the order in which consumers are added: the first one has the highest priority.",
+          "data": {
+            "kind": "What do you want to add?",
+            "name": "Name",
+            "area": "Area (optional)",
+            "device_id": "Device"
+          },
+          "data_description": {
+            "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: may have an internal probe so it can be tempered. Air conditioners come in a later phase.",
+            "name": "For example, \"Radiator 3\".",
+            "area": "Used to sort and group consumers in the panel.",
+            "device_id": "The Home Assistant device that controls it, for example its Shelly. Its relay and meter are suggested in the next step."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit the consumer",
+          "description": "Change the consumer's settings.",
+          "data": {
+            "kind": "What do you want to add?",
+            "name": "Name",
+            "area": "Area (optional)",
+            "device_id": "Device"
+          },
+          "data_description": {
+            "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: may have an internal probe so it can be tempered. Air conditioners come in a later phase.",
+            "name": "For example, \"Radiator 3\".",
+            "area": "Used to sort and group consumers in the panel.",
+            "device_id": "The Home Assistant device that controls it, for example its Shelly. Its relay and meter are suggested in the next step."
+          }
+        },
+        "appliance": {
+          "title": "Relay, meter and power",
+          "description": "Settings of \"{name}\". The device's relay and meter are suggested; you can change them.",
+          "data": {
+            "switch": "What turns it on (relay)",
+            "power_sensor": "Power meter",
+            "nominal_power_w": "Nominal power"
+          },
+          "data_description": {
+            "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
+            "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
+            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command."
+          }
+        },
+        "internal_probe": {
+          "title": "Internal probe",
+          "description": "Choose the probe inside \"{name}\". Each probe shows its current temperature. If you are not sure which one it is, hold one in your hand, choose \"Read the temperatures again\" and press Submit: the one that rises is that one. You can also keep the device page open in another tab, which updates live.",
+          "data": {
+            "internal_temp_sensor": "Internal probe"
+          },
+          "data_description": {
+            "internal_temp_sensor": "Lets you temper it from the panel. Without an internal probe it only runs in Charge. An internal probe cannot be used by any other consumer."
+          }
+        },
+        "room_probe": {
+          "title": "Room probe (optional)",
+          "description": "Room temperature for \"{name}\". It can be the device's other probe or a more accurate sensor of its own in the room.",
+          "data": {
+            "room_temp_sensor": "Room probe"
+          },
+          "data_description": {
+            "room_temp_sensor": "In Charge it does not turn on while above the maximum temperature (default 23 °C, changed in the panel). It may be shared with other consumers. Internal probes are not listed."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "name_in_use": "There is already a consumer with that name.",
+        "device_not_found": "The selected device does not exist.",
+        "entity_not_found": "The selected entity does not exist.",
+        "switch_in_use": "That relay already belongs to another consumer.",
+        "invalid_power_unit": "The meter must measure in W or kW.",
+        "nominal_power_too_low": "Nominal power must be at least 500 W.",
+        "probe_in_use": "That probe is no longer available. Choose another one.",
+        "probe_is_internal": "That is an internal probe; it cannot be used as a room probe.",
+        "invalid_temperature_unit": "The probe must measure in °C."
+      }
+    }
+  },
+  "selector": {
+    "kind": {
+      "options": {
+        "resistive_load": "Resistive load",
+        "storage_heater": "Storage heater"
+      }
+    },
+    "internal_probe": {
+      "options": {
+        "none": "No internal probe",
+        "refresh": "🔄 Read the temperatures again"
+      }
+    }
   }
 }

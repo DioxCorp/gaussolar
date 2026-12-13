@@ -1,6 +1,148 @@
 {
   "config": {
-    "step": { "user": { "title": "GausSolar", "description": "Configura GausSolar." } },
-    "abort": { "already_configured": "GausSolar ya está configurado." }
+    "step": {
+      "user": {
+        "title": "GausSolar",
+        "description": "Elige de dónde lee GausSolar la producción solar y la batería, y el consumo base fijo de la casa. Los consumidores se añaden después.",
+        "data": {
+          "production_sensors": "Sensores de producción solar",
+          "battery_sensor": "Sensor de carga de la batería (opcional)",
+          "base_load_w": "Consumo base"
+        },
+        "data_description": {
+          "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
+          "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
+          "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W."
+        }
+      },
+      "reconfigure": {
+        "title": "Cambiar las entradas globales de GausSolar",
+        "description": "Cambia los sensores de producción, el sensor de batería o el consumo base.",
+        "data": {
+          "production_sensors": "Sensores de producción solar",
+          "battery_sensor": "Sensor de carga de la batería (opcional)",
+          "base_load_w": "Consumo base"
+        },
+        "data_description": {
+          "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
+          "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
+          "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W."
+        }
+      }
+    },
+    "error": {
+      "production_required": "Elige al menos un sensor de producción.",
+      "production_duplicated": "Has elegido el mismo sensor dos veces.",
+      "entity_not_found": "El sensor elegido no existe.",
+      "invalid_power_unit": "Los sensores de producción deben medir en W o kW.",
+      "invalid_battery_unit": "El sensor de batería debe medir en %."
+    },
+    "abort": {
+      "already_configured": "GausSolar ya está configurado.",
+      "reconfigure_successful": "GausSolar se ha actualizado."
+    }
+  },
+  "config_subentries": {
+    "consumer": {
+      "initiate_flow": {
+        "user": "Añadir consumidor",
+        "reconfigure": "Editar consumidor"
+      },
+      "entry_type": "Consumidor",
+      "step": {
+        "user": {
+          "title": "Añadir un consumidor",
+          "description": "Un aparato que GausSolar enciende con el excedente solar. La prioridad sale del orden de alta: el primero que añadas es el de más prioridad.",
+          "data": {
+            "kind": "¿Qué quieres dar de alta?",
+            "name": "Nombre",
+            "area": "Zona (opcional)",
+            "device_id": "Aparato"
+          },
+          "data_description": {
+            "kind": "Carga resistiva: termo o radiador que solo se enciende, se apaga y se mide. Acumulador: radiador de acumulación, que puede tener sonda interna para templarlo. Los aires acondicionados llegarán en una fase posterior.",
+            "name": "Por ejemplo, «Radiador 3».",
+            "area": "Para ordenar y agrupar en el panel.",
+            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly. En el paso siguiente se proponen su relé y su medidor."
+          }
+        },
+        "reconfigure": {
+          "title": "Editar el consumidor",
+          "description": "Cambia los datos del consumidor.",
+          "data": {
+            "kind": "¿Qué quieres dar de alta?",
+            "name": "Nombre",
+            "area": "Zona (opcional)",
+            "device_id": "Aparato"
+          },
+          "data_description": {
+            "kind": "Carga resistiva: termo o radiador que solo se enciende, se apaga y se mide. Acumulador: radiador de acumulación, que puede tener sonda interna para templarlo. Los aires acondicionados llegarán en una fase posterior.",
+            "name": "Por ejemplo, «Radiador 3».",
+            "area": "Para ordenar y agrupar en el panel.",
+            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly. En el paso siguiente se proponen su relé y su medidor."
+          }
+        },
+        "appliance": {
+          "title": "Relé, medidor y potencia",
+          "description": "Datos de «{name}». Se proponen el relé y el medidor del aparato; puedes cambiarlos.",
+          "data": {
+            "switch": "Qué lo enciende (relé)",
+            "power_sensor": "Medidor de consumo",
+            "nominal_power_w": "Potencia nominal"
+          },
+          "data_description": {
+            "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
+            "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Se puede compartir entre consumidores.",
+            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido."
+          }
+        },
+        "internal_probe": {
+          "title": "Sonda interna",
+          "description": "Elige la sonda que está dentro de «{name}». Cada sonda se muestra con su temperatura de este momento. Si no sabes cuál es, toca una con la mano, elige «Volver a leer las temperaturas» y pulsa Enviar: la que suba es esa. También puedes tener abierta la página del aparato en otra pestaña, que se actualiza al momento.",
+          "data": {
+            "internal_temp_sensor": "Sonda interna"
+          },
+          "data_description": {
+            "internal_temp_sensor": "Permite templarlo desde el panel. Sin sonda interna solo funciona en Carga. Una sonda interna no se puede usar en ningún otro consumidor."
+          }
+        },
+        "room_probe": {
+          "title": "Sonda de ambiente (opcional)",
+          "description": "Temperatura de la habitación de «{name}». Puede ser la otra sonda del aparato o una sonda propia de la habitación, más precisa.",
+          "data": {
+            "room_temp_sensor": "Sonda de ambiente"
+          },
+          "data_description": {
+            "room_temp_sensor": "En Carga no se enciende si supera la temperatura máxima (23 °C por defecto, se cambia en el panel). Se puede compartir con otros consumidores. No aparecen las sondas internas."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Escribe un nombre.",
+        "name_in_use": "Ya hay un consumidor con ese nombre.",
+        "device_not_found": "El aparato elegido no existe.",
+        "entity_not_found": "La entidad elegida no existe.",
+        "switch_in_use": "Ese relé ya pertenece a otro consumidor.",
+        "invalid_power_unit": "El medidor debe medir en W o kW.",
+        "nominal_power_too_low": "La potencia nominal debe ser de al menos 500 W.",
+        "probe_in_use": "Esa sonda ya no está disponible. Elige otra.",
+        "probe_is_internal": "Esa sonda es una sonda interna; no se puede usar como sonda de ambiente.",
+        "invalid_temperature_unit": "La sonda debe medir en °C."
+      }
+    }
+  },
+  "selector": {
+    "kind": {
+      "options": {
+        "resistive_load": "Carga resistiva",
+        "storage_heater": "Acumulador"
+      }
+    },
+    "internal_probe": {
+      "options": {
+        "none": "No tiene sonda interna",
+        "refresh": "🔄 Volver a leer las temperaturas"
+      }
+    }
   }
 }
