@@ -238,7 +238,7 @@ async def ws_log_day(
 async def ws_history(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """States of every consumer over the last 24 h or one day (YYYY-MM-DD)."""
+    """States of every consumer over today, one day (YYYY-MM-DD) or the last 24 h."""
     manager = _manager(hass)
     if manager is None:
         _not_loaded(connection, msg["id"])

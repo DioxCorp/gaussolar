@@ -19,6 +19,7 @@ from .manager import GausSolarManager
 
 DEFAULT_KEEP_DAYS = 10
 NO_DATA = "no_data"
+LAST_24_HOURS = "last24"
 
 
 def spans(
@@ -56,15 +57,20 @@ def _ms(moment: datetime) -> int:
     return int(moment.timestamp() * 1000)
 
 
-def period(day: str | None, now: datetime) -> tuple[datetime, datetime]:
-    """The last 24 hours, or one whole local day (YYYY-MM-DD)."""
-    if day is None:
-        return now - timedelta(hours=24), now
-    first = datetime.combine(date.fromisoformat(day), time(), dt_util.get_default_time_zone())
-    following = datetime.combine(
-        date.fromisoformat(day) + timedelta(days=1), time(), dt_util.get_default_time_zone()
-    )
-    return first, min(following, now)
+def period(day: str | None, now: datetime) -> tuple[datetime, datetime, datetime]:
+    """Start and end of the chart's axis, and how far there is history.
+
+    By default the whole local day of today, 00:00 to 24:00, so every hour
+    always sits in the same place; the hours still to come are left empty.
+    ``day`` is another local day (YYYY-MM-DD) or ``last24`` for the last 24 h.
+    """
+    if day == LAST_24_HOURS:
+        return now - timedelta(hours=24), now, now
+    chosen = now.date() if day is None else date.fromisoformat(day)
+    zone = now.tzinfo or dt_util.get_default_time_zone()
+    first = datetime.combine(chosen, time(), zone)
+    following = datetime.combine(chosen + timedelta(days=1), time(), zone)
+    return first, following, max(first, min(following, now))
 
 
 def keep_days(hass: HomeAssistant) -> int:
@@ -89,7 +95,7 @@ async def async_history(
     from homeassistant.components.recorder import get_instance, history
 
     now = dt_util.now()
-    start, end = period(day, now)
+    start, end, until = period(day, now)
     registry = er.async_get(hass)
     entity_ids: dict[str, str] = {}
     for consumer in manager.consumers:
@@ -97,12 +103,12 @@ async def async_history(
         if entity_id:
             entity_ids[consumer.id] = entity_id
     found: dict[str, list[Any]] = {}
-    if entity_ids and start < end:
+    if entity_ids and start < until:
         found = await get_instance(hass).async_add_executor_job(
             lambda: history.get_significant_states(
                 hass,
                 start,
-                end,
+                until,
                 list(entity_ids.values()),
                 include_start_time_state=True,
                 significant_changes_only=False,
@@ -114,12 +120,17 @@ async def async_history(
         states = found.get(entity_ids.get(consumer.id, ""), [])
         changes = [(state.last_changed, state.state) for state in states]
         consumers.append(
-            {"id": consumer.id, "name": consumer.name, "spans": spans(changes, start, end)}
+            {
+                "id": consumer.id,
+                "name": consumer.name,
+                "spans": spans(changes, start, until) if start < until else [],
+            }
         )
     return {
         "day": day,
         "start": _ms(start),
         "end": _ms(end),
+        "until": _ms(until),
         "days": available_days(hass, now),
         "consumers": consumers,
     }

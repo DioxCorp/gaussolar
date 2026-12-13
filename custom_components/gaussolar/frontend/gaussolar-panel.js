@@ -24,6 +24,7 @@ const TEXT = {
     wouldOff: "GausSolar lo apagaría",
     history: "Historial",
     historyText: "Cuándo ha estado cada consumidor en cada estado, en el orden de prioridad. Pasa el ratón por una barra para ver las horas.",
+    today: "Hoy",
     last24: "Últimas 24 h",
     noData: "Sin datos",
     log: "Registro de datos",
@@ -80,6 +81,7 @@ const TEXT = {
     wouldOff: "GausSolar would switch it off",
     history: "History",
     historyText: "When each consumer was in each state, in priority order. Hover over a bar to see the times.",
+    today: "Today",
     last24: "Last 24 h",
     noData: "No data",
     log: "Data log",
@@ -211,9 +213,10 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .history .label { font-size: 16px; font-weight: 500; }
 .history .text { font-size: 13px; color: var(--gs-muted); margin-top: 4px; }
 .history select { height: 40px; border-radius: 8px; padding: 0 10px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 14px; }
-.timeline { display: grid; grid-template-columns: minmax(70px, max-content) minmax(0, 1fr); column-gap: 10px; row-gap: 6px; align-items: center; }
-.timeline .who { font-size: 13px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
-.track { position: relative; height: 24px; border-radius: 4px; overflow: hidden; background: var(--secondary-background-color, #2e2e2e); }
+.timeline { display: flex; flex-direction: column; gap: 8px; }
+.timeline .row { display: flex; flex-direction: column; gap: 3px; }
+.timeline .tl-name { font-size: 12px; color: var(--gs-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track { position: relative; height: 18px; border-radius: 4px; overflow: hidden; background: var(--secondary-background-color, #2e2e2e); }
 .span { position: absolute; top: 0; bottom: 0; }
 .span.no_data { background: repeating-linear-gradient(45deg, transparent 0 4px, rgba(127, 127, 127, 0.18) 4px 8px); }
 .axis { position: relative; height: 18px; font-size: 12px; color: var(--gs-muted); }
@@ -475,22 +478,24 @@ class GausSolarPanel extends HTMLElement {
   }
 
   _historyCard(t, ids) {
-    // The last 24 hours are read again every 2 minutes; a past day once.
-    const stale = !this._historyAt || (!this._historyDay && Date.now() - this._historyAt > 120000);
+    // Today and the last 24 hours are read again every 2 minutes; a past day once.
+    const live = !this._historyDay || this._historyDay === "last24";
+    const stale = !this._historyAt || (live && Date.now() - this._historyAt > 120000);
     if (stale && !this._historyLoading) {
       this._historyLoading = true;
       this._loadHistory().finally(() => (this._historyLoading = false));
     }
     if (!this._historyTimer) {
       this._historyTimer = setInterval(() => {
-        if (this.isConnected && !this._historyDay && !this._dragId) this._render();
+        if (this.isConnected && (!this._historyDay || this._historyDay === "last24") && !this._dragId) this._render();
       }, 120000);
     }
     const lang = (this._hass && this._hass.language) || "en";
     const select = el("select", { "aria-label": t.history });
-    select.append(el("option", { value: "" }, t.last24));
+    select.append(el("option", { value: "" }, t.today));
+    select.append(el("option", { value: "last24" }, t.last24));
     const history = this._history;
-    for (const day of (history && history.days) || []) {
+    for (const day of ((history && history.days) || []).slice(1)) {
       const label = new Date(day + "T12:00:00").toLocaleDateString(lang, { weekday: "short", day: "numeric", month: "short" });
       select.append(el("option", { value: day }, label));
     }
@@ -525,7 +530,7 @@ class GausSolarPanel extends HTMLElement {
         if (STATE_COLORS[span.state]) bar.style.background = STATE_COLORS[span.state];
         track.append(bar);
       }
-      grid.append(el("div", { class: "who", title: consumer.name }, consumer.name), track);
+      grid.append(el("div", { class: "row" }, el("div", { class: "tl-name", title: consumer.name }, consumer.name), track));
     }
     // Time axis: a mark every 2 hours (4 on a phone).
     const axis = el("div", { class: "axis" });
@@ -541,7 +546,7 @@ class GausSolarPanel extends HTMLElement {
       }
       tick += 3600000;
     }
-    grid.append(el("div"), axis);
+    grid.append(axis);
     card.append(grid);
     return card;
   }
