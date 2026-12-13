@@ -1,12 +1,35 @@
 # GausSolar
 
-Solar surplus load manager for Home Assistant: accumulator radiators, simple radiators, water heater and (later) air conditioning, driven by PV production, base consumption, battery state of charge and priorities.
+Solar surplus load manager for Home Assistant: storage heaters, simple radiators and water heaters, switched on and off by PV production, base consumption, battery state of charge and a priority order. Air conditioning comes later.
 
-> **Status:** early design phase. Nothing is installable yet.
+> **Status: beta (0.1.0b1).** Try it first in a test installation. A new installation starts **Stopped**: it touches no relay until you switch it to Automatic.
 
 - Design decisions (in Spanish): [docs/DECISIONES.md](docs/DECISIONES.md)
 - License: MIT
 
-## Planned installation (HACS)
+## Requirements
 
-HACS > Integrations > Custom repositories > add this repository as type "Integration".
+- Home Assistant 2026.12 or newer.
+- [HACS](https://hacs.xyz).
+- One relay (a `switch` entity) per load. A power meter per load is strongly recommended.
+
+## Installation (HACS)
+
+1. HACS → ⋮ → **Custom repositories** → add `https://github.com/DioxCorp/gaussolar` as type **Integration**.
+2. Search for **GausSolar** in HACS and download it.
+3. Restart Home Assistant.
+4. Settings → Devices & services → **Add integration** → GausSolar. Choose the production sensors, the battery sensor (optional) and the base consumption.
+5. On the GausSolar integration, **Add consumer** for each load: type, name, room, device, relay, meter, nominal power and, for storage heaters, the internal and room probes.
+
+## Using it
+
+- **GausSolar panel** (sidebar, admins only): live production, battery and consumers; priority order (drag or arrows, then save); the **Automatic / STOP** control; the data log download.
+- **Stopped** (default on a new installation, and the red STOP button): every relay is switched off once, then GausSolar only watches and logs what it would do. You can switch loads by hand.
+- **Automatic**: GausSolar switches the loads with the surplus. Loads switched on by hand become Forced.
+- **Thermostat per storage heater** in its room (Auto / Heat = Forced / Off) and a **mode selector** for other loads. Forced and Off go back to Auto at 06:00.
+- **Energy dashboard**: each consumer is added to Energy → Individual devices, using its meter's kWh counter (enabled if the meter ships it disabled) or an estimate.
+- **Data log**: one CSV per day in `<config>/gaussolar_log/` (7 days), downloadable from the panel.
+
+## Removing it
+
+Settings → Devices & services → GausSolar → ⋮ → Delete. The entries it added to the Energy dashboard are removed; relays are left as they are.
