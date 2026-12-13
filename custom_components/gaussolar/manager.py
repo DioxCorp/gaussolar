@@ -70,6 +70,7 @@ from .const import (
     KIND_RESISTIVE_LOAD,
     KIND_STORAGE_HEATER,
     SUBENTRY_CONSUMER,
+    TEMPER_RANGES,
 )
 from .datalog import DataLog
 from .engine import (
@@ -82,6 +83,7 @@ from .engine import (
     LoadState,
     Mode,
     PowerReading,
+    Purpose,
     to_watts,
     total_production_w,
 )
@@ -176,6 +178,11 @@ class Consumer:
     def is_storage_heater(self) -> bool:
         return self.kind == KIND_STORAGE_HEATER
 
+    @property
+    def can_temper(self) -> bool:
+        """Templar needs a storage heater with an internal probe."""
+        return self.is_storage_heater and self.internal_probe is not None
+
 
 class GausSolarManager:
     """Single arbiter for every relay of one GausSolar entry."""
@@ -193,6 +200,9 @@ class GausSolarManager:
             for sub in entry.subentries.values()
             if sub.subentry_type == SUBENTRY_CONSUMER
         ]
+        # Templar range (a TEMPER_RANGES key) per storage heater; not listed
+        # = Charge. Chosen in the panel, kept until changed.
+        self.purposes: dict[str, str] = {}
         self.engine = self._new_engine()
         # Stopped until the user switches it to Automatic (also when new).
         self.automatic = DEFAULT_AUTOMATIC
@@ -231,10 +241,27 @@ class GausSolarManager:
                     priority=n,
                     has_power_meter=c.power_sensor is not None,
                     cutoff_ratio=c.cutoff_ratio,
+                    **self._purpose_kwargs(c),
                 )
                 for n, c in enumerate(self.consumers)
             ],
         )
+
+    def temper_range_of(self, consumer: Consumer) -> str | None:
+        """Templar range of a consumer, or None for Charge."""
+        key = self.purposes.get(consumer.id)
+        return key if consumer.can_temper and key in TEMPER_RANGES else None
+
+    def _purpose_kwargs(self, consumer: Consumer) -> dict[str, Any]:
+        key = self.temper_range_of(consumer)
+        if key is None:
+            return {}
+        low, high = TEMPER_RANGES[key]
+        return {
+            "purpose": Purpose.TEMPER,
+            "temper_target_c": high,
+            "temper_min_c": low,
+        }
 
     # -- life cycle -----------------------------------------------------------
 
@@ -329,6 +356,13 @@ class GausSolarManager:
         self._saved_running = list(saved.get("running", []))
         self._saved_at = dt_util.parse_datetime(saved.get("saved_at") or "")
         ids = {c.id for c in self.consumers}
+        self.purposes = {
+            k: v
+            for k, v in saved.get("purposes", {}).items()
+            if k in ids and v in TEMPER_RANGES
+        }
+        if self.purposes:
+            self.engine = self._new_engine()
         saved_order = [i for i in saved.get("order", []) if i in ids]
         if saved_order:
             rest = [c.id for c in self.consumers if c.id not in saved_order]
@@ -336,16 +370,23 @@ class GausSolarManager:
         self.targets = {
             k: float(v) for k, v in saved.get("targets", {}).items() if k in ids
         }
-        until = dt_util.parse_datetime(saved.get("discharged_until") or "")
-        if until is None or dt_util.now() >= until:
-            return  # The cycle reset has passed since they were saved.
-        self.engine.restore_discharged(saved.get("discharged", []))
         modes = {}
         for load_id, value in saved.get("modes", {}).items():
             try:
                 modes[load_id] = Mode(value)
             except ValueError:
                 continue
+        until = dt_util.parse_datetime(saved.get("discharged_until") or "")
+        if until is None or dt_util.now() >= until:
+            # The cycle reset has passed since they were saved: only Forced
+            # + Templar is kept (it is not reset at the cycle reset).
+            modes = {
+                load_id: mode
+                for load_id, mode in modes.items()
+                if mode is Mode.FORCED and load_id in self.purposes
+            }
+        else:
+            self.engine.restore_discharged(saved.get("discharged", []))
         if self.automatic:  # Stopped means every mode is Auto.
             self.engine.restore_modes(modes)
         self._saved_discharged = self.engine.discharged_load_ids
@@ -366,6 +407,7 @@ class GausSolarManager:
                     _aware(next_reset).isoformat() if next_reset else None
                 ),
                 "targets": dict(sorted(self.targets.items())),
+                "purposes": dict(sorted(self.purposes.items())),
                 "order": list(self.engine.priority_order),
                 "automatic": self.automatic,
                 # For a reload of the configuration (see _keep_running).
@@ -593,8 +635,39 @@ class GausSolarManager:
         commands = self.engine.set_mode(consumer_id, mode)
         for command in commands:
             self._send(command, now)
-        self._schedule()
-        self._after_change()
+        # Forced + Templar decides on the next evaluation (heat or rest).
+        self._evaluate()
+
+    @callback
+    def set_purpose(self, consumer_id: str, temper_range: str | None) -> None:
+        """Charge (None) or Templar in one of TEMPER_RANGES, from the panel.
+
+        Raises ValueError for a consumer that cannot temper or an unknown
+        range. Works also while stopped (no relay is touched then).
+        """
+        consumer = self._consumer(consumer_id)
+        if temper_range is not None:
+            if not consumer.can_temper:
+                raise ValueError(f"{consumer.name} cannot temper")
+            if temper_range not in TEMPER_RANGES:
+                raise ValueError(f"unknown Templar range {temper_range}")
+            self.purposes[consumer_id] = temper_range
+        else:
+            self.purposes.pop(consumer_id, None)
+        _LOGGER.info("%s: %s", consumer.name, f"Templar {temper_range}" if temper_range else "Charge")
+        kwargs = self._purpose_kwargs(consumer)
+        commands = self.engine.set_purpose(
+            consumer_id,
+            kwargs.get("purpose", Purpose.CHARGE),
+            kwargs.get("temper_target_c"),
+            kwargs.get("temper_min_c"),
+        )
+        if self.automatic:
+            now = dt_util.now()
+            for command in commands:
+                self._send(command, now)
+        self.hass.async_create_task(self._save())
+        self._evaluate()
 
     def _apply_order(self, order: list[str]) -> None:
         self.engine.reorder(order)
@@ -648,7 +721,7 @@ class GausSolarManager:
             for consumer in self.consumers:
                 if self._relay_state(consumer) == STATE_ON:
                     _LOGGER.info("%s was switched on by hand: now Forced", consumer.name)
-                    self.engine.set_mode(consumer.id, Mode.FORCED)
+                    self.engine.switched_from_outside(consumer.id, True)
                     self._log_event(now, consumer, "forced_on_resume")
         else:
             _LOGGER.warning("GausSolar: STOP, switching every relay off")
