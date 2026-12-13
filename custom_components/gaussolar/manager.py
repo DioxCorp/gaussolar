@@ -39,7 +39,7 @@ from homeassistant.const import (
     STATE_OFF,
     STATE_ON,
 )
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
@@ -92,6 +92,8 @@ STORAGE_VERSION = 1
 # The arbiter re-sends a relay order at most this often per relay.
 ENFORCE_INTERVAL = timedelta(minutes=1)
 HEARTBEAT = timedelta(minutes=1)
+# A reload this soon after the previous stop keeps the loads that were ON.
+RELOAD_WINDOW = timedelta(minutes=2)
 # A new installation starts Stopped: it touches no relay until told to.
 DEFAULT_AUTOMATIC = False
 # A relay change this soon after GausSolar's own order is that order.
@@ -117,6 +119,13 @@ def _power_reading(hass: HomeAssistant, entity_id: str) -> PowerReading:
     state = hass.states.get(entity_id)
     unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT, "W") if state else "W"
     return PowerReading(_float_state(hass, entity_id), unit)
+
+
+def _parse_naive(text: str | None) -> datetime | None:
+    try:
+        return datetime.fromisoformat(text) if text else None
+    except ValueError:
+        return None
 
 
 def _naive_local(moment: datetime) -> datetime:
@@ -147,6 +156,20 @@ class Consumer:
         self.nominal_power_w: float = data[CONF_NOMINAL_POWER_W]
         self.cutoff_ratio: float = (
             data.get(CONF_CUTOFF_PCT, DEFAULT_CUTOFF_PCT) / 100
+        )
+
+    @property
+    def fingerprint(self) -> str:
+        """What must not change for a load to stay ON across a reload."""
+        return "|".join(
+            str(value)
+            for value in (
+                self.kind,
+                self.switch,
+                self.power_sensor,
+                self.nominal_power_w,
+                self.cutoff_ratio,
+            )
         )
 
     @property
@@ -183,6 +206,9 @@ class GausSolarManager:
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         self._saved_discharged: frozenset[str] = frozenset()
+        # Loads ON when GausSolar was last stopped: (id, since, config).
+        self._saved_running: list[dict[str, str]] = []
+        self._saved_at: datetime | None = None
         self._saved_modes: dict[str, Mode] = {}
         # Thermostat setpoint (informative) per storage heater, set by the user.
         self.targets: dict[str, float] = {}
@@ -215,10 +241,39 @@ class GausSolarManager:
     async def async_start(self) -> None:
         await self._restore()
         if self.automatic:
+            self._keep_running()
             await self._take_relays()
         else:
             _LOGGER.info("Start: GausSolar is stopped; relays are left as they are")
         await self._start_watching()
+
+    def _keep_running(self) -> None:
+        """A reload of the configuration (adding or editing a consumer, HA
+        running all along) keeps the loads GausSolar had ON, as they were.
+
+        Not after a restart of Home Assistant, nor for a consumer whose
+        relay, meter, power or type changed: those start again from WAITING.
+        """
+        if self.hass.state is not CoreState.running or self._saved_at is None:
+            return
+        if dt_util.utcnow() - self._saved_at > RELOAD_WINDOW:
+            return
+        by_id = {c.id: c for c in self.consumers}
+        running: list[tuple[str, datetime]] = []
+        for item in self._saved_running:
+            consumer = by_id.get(item.get("id", ""))
+            since = _parse_naive(item.get("since"))
+            if (
+                consumer is None
+                or since is None
+                or item.get("config") != consumer.fingerprint
+                or self._relay_state(consumer) != STATE_ON
+            ):
+                continue
+            running.append((consumer.id, since))
+        self.engine.restore_running(running)
+        for load_id, _ in self.engine.running_since:
+            _LOGGER.info("Reload: %s stays on", self._consumer(load_id).name)
 
     async def _take_relays(self) -> None:
         """Automatic start: relays as the engine wants (off unless Forced)."""
@@ -271,6 +326,8 @@ class GausSolarManager:
         if not saved:
             return
         self.automatic = bool(saved.get("automatic", DEFAULT_AUTOMATIC))
+        self._saved_running = list(saved.get("running", []))
+        self._saved_at = dt_util.parse_datetime(saved.get("saved_at") or "")
         ids = {c.id for c in self.consumers}
         saved_order = [i for i in saved.get("order", []) if i in ids]
         if saved_order:
@@ -311,6 +368,16 @@ class GausSolarManager:
                 "targets": dict(sorted(self.targets.items())),
                 "order": list(self.engine.priority_order),
                 "automatic": self.automatic,
+                # For a reload of the configuration (see _keep_running).
+                "running": [
+                    {
+                        "id": load_id,
+                        "since": since.isoformat(),
+                        "config": self._consumer(load_id).fingerprint,
+                    }
+                    for load_id, since in self.engine.running_since
+                ],
+                "saved_at": dt_util.utcnow().isoformat(),
             }
         )
 

@@ -453,6 +453,29 @@ class Engine:
             if load_id in self._by_id and load_id not in self._on:
                 self._discharged.add(load_id)
 
+    def restore_running(self, running: Sequence[tuple[str, datetime]]) -> None:
+        """Put back loads that were ON in Automatic, with when they started.
+
+        Only right after creating the engine, for a reload of the
+        configuration (the caller checks the relays really are ON). Given in
+        start order, so LIFO shutdown stays the same. Unknown ids, loads in
+        a manual mode and DISCHARGED loads are ignored.
+        """
+        for load_id, since in running:
+            if (
+                load_id in self._by_id
+                and load_id not in self._on
+                and load_id not in self._modes
+                and load_id not in self._discharged
+            ):
+                self._on.append(load_id)
+                self._on_since[load_id] = since
+
+    @property
+    def running_since(self) -> list[tuple[str, datetime]]:
+        """Loads ON in Automatic with their start time, in start order."""
+        return [(load_id, self._on_since[load_id]) for load_id in self._on]
+
     def restore_modes(self, modes: Mapping[str, Mode]) -> None:
         """Put the manual modes back after a restart, without commands.
 
