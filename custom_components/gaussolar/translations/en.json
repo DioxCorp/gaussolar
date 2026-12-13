@@ -54,72 +54,79 @@
           "title": "Add a consumer",
           "description": "An appliance that GausSolar turns on with solar surplus. Priority follows the order in which consumers are added: the first one has the highest priority.",
           "data": {
+            "kind": "What do you want to add?",
             "name": "Name",
             "area": "Area (optional)",
-            "kind": "Type",
-            "switch": "What turns it on (relay)",
-            "power_sensor": "Power meter",
-            "nominal_power_w": "Nominal power",
-            "cutoff_pct": "1/10 rule threshold",
-            "room_temp_sensor": "Room temperature sensor (optional)",
-            "max_room_temp_c": "Maximum room temperature"
+            "device_id": "Device"
           },
           "data_description": {
+            "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: may have an internal probe so it can be tempered. Air conditioners come in a later phase.",
             "name": "For example, \"Radiator 3\".",
             "area": "Used to sort and group consumers in the panel.",
-            "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: also has an internal probe, so it can be tempered. Air conditioners come in a later phase.",
-            "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
-            "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. Each meter can belong to only one consumer.",
-            "nominal_power_w": "Power at full load, in W. It is reserved from the moment of the ON command.",
-            "cutoff_pct": "If, after switching on, it draws less than this percentage of its nominal power for 1 minute, it moves to Discharged. Default 10 %.",
-            "room_temp_sensor": "Optional veto: in Charge it does not turn on while this sensor is above the maximum temperature. It may be in another area.",
-            "max_room_temp_c": "Default 23 °C. Only used with a room sensor."
+            "device_id": "The Home Assistant device that controls it, for example its Shelly. Its relay and meter are suggested in the next step."
           }
         },
         "reconfigure": {
           "title": "Edit the consumer",
           "description": "Change the consumer's settings.",
           "data": {
+            "kind": "What do you want to add?",
             "name": "Name",
             "area": "Area (optional)",
-            "kind": "Type",
-            "switch": "What turns it on (relay)",
-            "power_sensor": "Power meter",
-            "nominal_power_w": "Nominal power",
-            "cutoff_pct": "1/10 rule threshold",
-            "room_temp_sensor": "Room temperature sensor (optional)",
-            "max_room_temp_c": "Maximum room temperature"
+            "device_id": "Device"
           },
           "data_description": {
+            "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: may have an internal probe so it can be tempered. Air conditioners come in a later phase.",
             "name": "For example, \"Radiator 3\".",
             "area": "Used to sort and group consumers in the panel.",
-            "kind": "Resistive load: a water heater or radiator that is only switched on, off and metered. Storage heater: also has an internal probe, so it can be tempered. Air conditioners come in a later phase.",
-            "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
-            "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. Each meter can belong to only one consumer.",
-            "nominal_power_w": "Power at full load, in W. It is reserved from the moment of the ON command.",
-            "cutoff_pct": "If, after switching on, it draws less than this percentage of its nominal power for 1 minute, it moves to Discharged. Default 10 %.",
-            "room_temp_sensor": "Optional veto: in Charge it does not turn on while this sensor is above the maximum temperature. It may be in another area.",
-            "max_room_temp_c": "Default 23 °C. Only used with a room sensor."
+            "device_id": "The Home Assistant device that controls it, for example its Shelly. Its relay and meter are suggested in the next step."
           }
         },
-        "storage": {
-          "title": "Storage heater: internal probe",
-          "description": "The internal probe of \"{name}\". It lets you temper it from the panel and see its temperature.",
+        "appliance": {
+          "title": "Relay, meter and power",
+          "description": "Settings of \"{name}\". The device's relay and meter are suggested; you can change them.",
+          "data": {
+            "switch": "What turns it on (relay)",
+            "power_sensor": "Power meter",
+            "nominal_power_w": "Nominal power"
+          },
+          "data_description": {
+            "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
+            "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
+            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command."
+          }
+        },
+        "internal_probe": {
+          "title": "Internal probe",
+          "description": "Choose the probe inside \"{name}\". Each probe shows its current temperature. If you are not sure which one it is, hold one in your hand, choose \"Read the temperatures again\" and press Submit: the one that rises is that one. You can also keep the device page open in another tab, which updates live.",
           "data": {
             "internal_temp_sensor": "Internal probe"
           },
           "data_description": {
-            "internal_temp_sensor": "Temperature in °C. Above 125 °C or without a reading it counts as invalid."
+            "internal_temp_sensor": "Lets you temper it from the panel. Without an internal probe it only runs in Charge. An internal probe cannot be used by any other consumer."
+          }
+        },
+        "room_probe": {
+          "title": "Room probe (optional)",
+          "description": "Room temperature for \"{name}\". It can be the device's other probe or a more accurate sensor of its own in the room.",
+          "data": {
+            "room_temp_sensor": "Room probe"
+          },
+          "data_description": {
+            "room_temp_sensor": "In Charge it does not turn on while above the maximum temperature (default 23 °C, changed in the panel). It may be shared with other consumers. Internal probes are not listed."
           }
         }
       },
       "error": {
         "name_required": "Enter a name.",
         "name_in_use": "There is already a consumer with that name.",
+        "device_not_found": "The selected device does not exist.",
         "entity_not_found": "The selected entity does not exist.",
         "switch_in_use": "That relay already belongs to another consumer.",
         "invalid_power_unit": "The meter must measure in W or kW.",
-        "power_sensor_in_use": "That meter already belongs to another consumer.",
+        "nominal_power_too_low": "Nominal power must be at least 500 W.",
+        "probe_in_use": "That probe is no longer available. Choose another one.",
+        "probe_is_internal": "That is an internal probe; it cannot be used as a room probe.",
         "invalid_temperature_unit": "The probe must measure in °C."
       }
     }
@@ -129,6 +136,12 @@
       "options": {
         "resistive_load": "Resistive load",
         "storage_heater": "Storage heater"
+      }
+    },
+    "internal_probe": {
+      "options": {
+        "none": "No internal probe",
+        "refresh": "🔄 Read the temperatures again"
       }
     }
   }

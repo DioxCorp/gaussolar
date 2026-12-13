@@ -18,6 +18,7 @@ SUBENTRY_CONSUMER = "consumer"
 CONF_NAME = "name"
 CONF_AREA = "area"
 CONF_KIND = "kind"
+CONF_DEVICE = "device_id"
 CONF_SWITCH = "switch"
 CONF_POWER_SENSOR = "power_sensor"
 CONF_NOMINAL_POWER_W = "nominal_power_w"
@@ -33,6 +34,15 @@ KIND_RESISTIVE_LOAD = "resistive_load"
 KIND_STORAGE_HEATER = "storage_heater"
 KINDS = (KIND_RESISTIVE_LOAD, KIND_STORAGE_HEATER)
 
+# Not asked at setup; stored with these defaults and changed in the panel.
 DEFAULT_CUTOFF_PCT = 10
-DEFAULT_MAX_ROOM_TEMP_C = 23
+DEFAULT_MAX_ROOM_TEMP_C = 23  # Storage heaters only.
+
+MIN_NOMINAL_POWER_W = 500
 MAX_NOMINAL_POWER_W = 20_000
+
+# Internal probe step: extra choices next to the device's probes.
+PROBE_NONE = "none"
+PROBE_REFRESH = "refresh"
+# A probe this much hotter than the others is preselected as internal.
+PROBE_HOTTER_BY_C = 10
