@@ -42,6 +42,7 @@ Los nombres de entidades y las cifras de este documento son **ejemplos**. Cada i
 ## Funcionamiento del arranque, el corte y el control global
 
 - **Potencia nominal manual:** cada instancia define su `P_nom` aunque tenga medidor en tiempo real. Al encender, el gestor **reserva `P_nom`** como carga comprometida desde la orden, sin esperar a que el medidor suba, para no arrancar otra carga antes de que la primera esté a plena potencia.
+- **Medir la potencia en el alta:** si el consumidor tiene medidor, el formulario ofrece «Medir la potencia ahora»: enciende el relé 20 segundos (5 para estabilizar y 15 midiendo), muestra la mediana del consumo y deja el relé como estaba. Solo se muestra; la potencia nominal la escribe el usuario. Si casi no consume (menos de 50 W, por ejemplo un acumulador ya lleno), avisa y no cambia nada. Mientras mide, el árbitro de GausSolar no toca ese relé.
 - **Medidor en tiempo real:** solo vigila el corte autónomo del equipo (su termostato propio). El consumo nunca llega a cero (reposo de 5-10 W), por eso el corte se detecta con el umbral de 1/10 de `P_nom` (por defecto 10 %, configurable por instancia).
 - **Equipo ya caliente:** si tras el periodo de gracia el consumo no ha superado el 10 % de `P_nom`, se considera que ya estaba cargado: se apaga la orden y se marca el hueco como gastado, en lugar de esperar indefinidamente.
 - **Consumo base:** potencia fija de la casa que no gestiona GausSolar. Es configurable.

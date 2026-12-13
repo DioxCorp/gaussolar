@@ -89,13 +89,15 @@
             "switch": "Qué lo enciende (relé)",
             "power_sensor": "Medidor de consumo",
             "nominal_power_w": "Potencia nominal",
-            "energy_parent": "Incluido en (Energía)"
+            "energy_parent": "Incluido en (Energía)",
+            "measure": "Medir la potencia ahora"
           },
           "data_description": {
             "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
             "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Se puede compartir entre consumidores.",
             "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido.",
-            "energy_parent": "Opcional, y casi siempre vacío. Solo si otro medidor más grande ya mide este consumidor junto con otros (por ejemplo, el medidor de una planta) y ese medidor está en Energía → Dispositivos individuales: elígelo aquí para que no se cuente dos veces. No elijas el contador del propio consumidor."
+            "energy_parent": "Opcional, y casi siempre vacío. Solo si otro medidor más grande ya mide este consumidor junto con otros (por ejemplo, el medidor de una planta) y ese medidor está en Energía → Dispositivos individuales: elígelo aquí para que no se cuente dos veces. No elijas el contador del propio consumidor.",
+            "measure": "Enciende el relé unos 20 segundos, mide el consumo real con el medidor y te lo enseña para que escribas la potencia nominal. Después deja el relé como estaba."
           }
         },
         "internal_probe": {
@@ -117,6 +119,10 @@
           "data_description": {
             "room_temp_sensor": "Se muestra en el termostato de la habitación junto a la consigna (23 °C por defecto). Se puede compartir con otros consumidores. No aparecen las sondas internas."
           }
+        },
+        "measured": {
+          "title": "Potencia medida",
+          "description": "«{name}» ha consumido **{watts} W** con el relé encendido. Pulsa Enviar para volver y escribir la potencia nominal (por ejemplo, este valor redondeado)."
         }
       },
       "error": {
@@ -130,7 +136,13 @@
         "probe_in_use": "Esa sonda ya no está disponible. Elige otra.",
         "probe_is_internal": "Esa sonda es una sonda interna; no se puede usar como sonda de ambiente.",
         "invalid_temperature_unit": "La sonda debe medir en °C.",
-        "parent_is_own_counter": "Ese es el contador del propio consumidor. Deja este campo vacío salvo que otro medidor (por ejemplo, el de una planta) lo incluya."
+        "parent_is_own_counter": "Ese es el contador del propio consumidor. Deja este campo vacío salvo que otro medidor (por ejemplo, el de una planta) lo incluya.",
+        "no_consumption": "No ha consumido al encender el relé: puede que ya esté caliente (su termostato lo tiene cortado) o que el medidor no responda. Prueba cuando esté frío. No se ha cambiado nada.",
+        "measure_needs_meter": "Para medir la potencia hace falta un medidor de consumo.",
+        "nominal_power_required": "Escribe la potencia nominal, o marca «Medir la potencia ahora» para conocerla."
+      },
+      "progress": {
+        "measuring": "Midiendo el consumo de «{name}»: el relé está encendido unos 20 segundos…"
       }
     }
   },

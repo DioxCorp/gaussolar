@@ -19,6 +19,7 @@ from custom_components.gaussolar.const import (
     CONF_CUTOFF_PCT,
     CONF_DEVICE,
     CONF_ENERGY_PARENT,
+    CONF_MEASURE,
     CONF_INTERNAL_TEMP_SENSOR,
     CONF_KIND,
     CONF_MAX_ROOM_TEMP_C,
@@ -435,3 +436,79 @@ async def test_consumers_keep_the_order_they_were_added(hass, entry, devices):
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
     assert list(consumers(entry)) == ["Radiador P0", "Termo", "Radiador P2"]
+
+
+@pytest.fixture
+def fake_relay(hass: HomeAssistant, monkeypatch):
+    """switch.boiler really switches; its meter reads `draw` while on.
+    Measuring takes no real time."""
+    from types import SimpleNamespace
+
+    from custom_components.gaussolar import power_test
+
+    async def no_wait(_seconds):
+        return None
+
+    monkeypatch.setattr(power_test, "asyncio", SimpleNamespace(sleep=no_wait))
+    draw = {"w": "1532"}
+
+    async def handle(call):
+        on = call.service == "turn_on"
+        hass.states.async_set("switch.boiler", "on" if on else "off")
+        hass.states.async_set(
+            "sensor.boiler_power", draw["w"] if on else "0",
+            {"device_class": "power", "unit_of_measurement": "W"},
+        )
+
+    hass.services.async_register("switch", "turn_on", handle)
+    hass.services.async_register("switch", "turn_off", handle)
+    return draw
+
+
+async def measure(hass, result):
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_MEASURE: True},
+    )
+    while result["type"] is FlowResultType.SHOW_PROGRESS:
+        await hass.async_block_till_done()
+        result = await step(hass, result, None)
+    return result
+
+
+async def test_measure_shows_the_real_power_and_puts_the_relay_back(
+    hass, entry, devices, fake_relay
+):
+    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
+    result = await measure(hass, result)
+    assert result["step_id"] == "measured"
+    assert result["description_placeholders"]["watts"] == "1532"
+    assert hass.states.get("switch.boiler").state == "off"
+    # Back to the form, with what was typed; the value is not filled in.
+    result = await step(hass, result, {})
+    assert result["step_id"] == "appliance"
+    assert suggested(result, CONF_SWITCH) == "switch.boiler"
+    assert suggested(result, CONF_NOMINAL_POWER_W) is None
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_NOMINAL_POWER_W: 1530},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_MEASURE not in consumers(entry)["Termo"]
+
+
+async def test_measure_without_consumption_warns(hass, entry, devices, fake_relay):
+    fake_relay["w"] = "3"  # Already hot: its thermostat has cut it.
+    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
+    result = await measure(hass, result)
+    assert result["step_id"] == "appliance"
+    assert result["errors"] == {"base": "no_consumption"}
+    assert hass.states.get("switch.boiler").state == "off"
+
+
+async def test_measure_needs_a_meter_and_power_is_needed_without_it(hass, entry, devices):
+    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
+    result = await step(hass, result, {CONF_SWITCH: "switch.boiler", CONF_MEASURE: True})
+    assert result["errors"] == {CONF_POWER_SENSOR: "measure_needs_meter"}
+    result = await step(hass, result, {CONF_SWITCH: "switch.boiler"})
+    assert result["errors"] == {CONF_NOMINAL_POWER_W: "nominal_power_required"}
