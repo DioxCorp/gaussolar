@@ -213,9 +213,10 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .history .label { font-size: 16px; font-weight: 500; }
 .history .text { font-size: 13px; color: var(--gs-muted); margin-top: 4px; }
 .history select { height: 40px; border-radius: 8px; padding: 0 10px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 14px; }
-.timeline { display: grid; grid-template-columns: minmax(70px, max-content) minmax(0, 1fr); column-gap: 10px; row-gap: 6px; align-items: center; }
-.timeline .who { font-size: 13px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
-.track { position: relative; height: 24px; border-radius: 4px; overflow: hidden; background: var(--secondary-background-color, #2e2e2e); }
+.timeline { display: flex; flex-direction: column; gap: 8px; }
+.timeline .row { display: flex; flex-direction: column; gap: 3px; }
+.timeline .tl-name { font-size: 12px; color: var(--gs-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.track { position: relative; height: 18px; border-radius: 4px; overflow: hidden; background: var(--secondary-background-color, #2e2e2e); }
 .span { position: absolute; top: 0; bottom: 0; }
 .span.no_data { background: repeating-linear-gradient(45deg, transparent 0 4px, rgba(127, 127, 127, 0.18) 4px 8px); }
 .axis { position: relative; height: 18px; font-size: 12px; color: var(--gs-muted); }
@@ -529,7 +530,7 @@ class GausSolarPanel extends HTMLElement {
         if (STATE_COLORS[span.state]) bar.style.background = STATE_COLORS[span.state];
         track.append(bar);
       }
-      grid.append(el("div", { class: "who", title: consumer.name }, consumer.name), track);
+      grid.append(el("div", { class: "row" }, el("div", { class: "tl-name", title: consumer.name }, consumer.name), track));
     }
     // Time axis: a mark every 2 hours (4 on a phone).
     const axis = el("div", { class: "axis" });
@@ -545,7 +546,7 @@ class GausSolarPanel extends HTMLElement {
       }
       tick += 3600000;
     }
-    grid.append(el("div"), axis);
+    grid.append(axis);
     card.append(grid);
     return card;
   }
