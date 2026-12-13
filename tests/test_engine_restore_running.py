@@ -52,3 +52,22 @@ def test_grace_counts_from_the_original_start():
     commands = e.evaluate(later + timedelta(minutes=1, seconds=5), 10_000, low)
     assert Command("radiator_1", Action.TURN_OFF) in commands
     assert e.load_state("radiator_1") is LoadState.DISCHARGED
+
+
+
+def test_switched_from_outside():
+    """ON by hand -> Forced; OFF by hand -> Automatic, WAITING."""
+    e = engine()
+    e.restore_running([("radiator_1", T0), ("radiator_2", T0)])
+    e.switched_from_outside("radiator_1", on=False)
+    assert e.mode("radiator_1") is Mode.AUTO
+    assert "radiator_1" not in e.relays_on
+    assert e.load_state("radiator_1") is LoadState.WAITING
+    assert e.committed_power_w == 1600
+    e.switched_from_outside("radiator_3", on=True)
+    assert e.mode("radiator_3") is Mode.FORCED
+    assert "radiator_3" in e.relays_on
+    e.switched_from_outside("radiator_3", on=False)
+    assert e.mode("radiator_3") is Mode.AUTO
+    assert e.relays_on == frozenset({"radiator_2"})
+    e.switched_from_outside("unknown", on=True)

@@ -390,7 +390,8 @@ class GausSolarManager:
 
     @callback
     def _note_outside_switching(self, event: Event) -> None:
-        """Log a relay switched by someone other than GausSolar."""
+        """A relay switched by someone other than GausSolar: logged, and in
+        Automatic taken as a manual mode (ON -> Forced, OFF -> Automatic)."""
         entity_id = event.data["entity_id"]
         consumer = next((c for c in self.consumers if c.switch == entity_id), None)
         old, new = event.data.get("old_state"), event.data.get("new_state")
@@ -408,6 +409,9 @@ class GausSolarManager:
             "%s: relay %s switched %s from outside GausSolar", consumer.name, consumer.switch, new.state
         )
         self._log_event(now, consumer, f"outside_{new.state}")
+        if self.automatic:
+            # Taken as the user's choice: ON -> Forced, OFF -> Automatic.
+            self.engine.switched_from_outside(consumer.id, new.state == STATE_ON)
 
     @callback
     def _on_heartbeat(self, now: datetime) -> None:

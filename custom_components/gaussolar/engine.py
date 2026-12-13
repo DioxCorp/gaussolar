@@ -507,6 +507,22 @@ class Engine:
             return [] if was_on else [Command(load_id, Action.TURN_ON)]
         return [Command(load_id, Action.TURN_OFF)] if was_on else []
 
+    def switched_from_outside(self, load_id: str, on: bool) -> None:
+        """Someone else switched the relay (a button on the relay, its app,
+        Home Assistant): that is taken as the user's choice.
+
+        Switched ON: the load goes to Forced, so it is not switched off.
+        Switched OFF: the load goes back to Automatic and WAITING, with its
+        normal wait before it starts again. The relay already is where the
+        user left it, so no command is returned.
+        """
+        if load_id not in self._by_id:
+            return
+        if load_id in self._on:
+            self._turn_off(load_id)  # bookkeeping only
+            self._reset_start_timer()
+        self._set_mode_quietly(load_id, Mode.FORCED if on else Mode.AUTO)
+
     def _set_mode_quietly(self, load_id: str, mode: Mode) -> None:
         if mode is Mode.AUTO:
             self._modes.pop(load_id, None)

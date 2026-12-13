@@ -14,6 +14,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.gaussolar.engine import Mode
 from custom_components.gaussolar.const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
@@ -149,11 +150,50 @@ async def test_low_production_switches_off_after_one_minute(hass, freezer, relay
     assert state(hass, "sensor.radiador_1_state") == "waiting"
 
 
-async def test_arbiter_puts_back_a_relay_changed_by_hand(hass, freezer, relays):
-    await setup(hass)
-    hass.states.async_set("switch.rad2", "on")  # Someone switches it on.
-    await advance(hass, freezer, 1.5)
+async def test_relay_switched_on_by_hand_becomes_forced(hass, freezer, relays):
+    entry = await setup(hass)
+    manager = entry.runtime_data
+    rad2 = manager.consumers[1].id
+    # Someone presses the relay's own button (or uses its app).
+    hass.states.async_set("switch.rad2", "on")
+    await advance(hass, freezer, 5)
+    assert state(hass, "switch.rad2") == "on"
+    assert manager.mode_of(rad2) is Mode.FORCED
+    assert state(hass, "sensor.radiador_2_state") == "forced"
+    assert not [c for c in relays if c.service == "turn_off"]
+
+
+async def test_relay_switched_off_by_hand_goes_back_to_automatic(hass, freezer, relays):
+    entry = await setup(hass)
+    manager = entry.runtime_data
+    rad1 = manager.consumers[0].id
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 10.5)
+    assert state(hass, "switch.rad1") == "on"
+    hass.states.async_set("switch.rad1", "off")  # Switched off by hand.
+    await advance(hass, freezer, 5)
+    assert state(hass, "switch.rad1") == "off"  # Not switched back on...
+    assert manager.mode_of(rad1) is Mode.AUTO
+    assert state(hass, "sensor.radiador_1_state") == "waiting"
+    assert state(hass, "sensor.gaussolar_committed_power") == "0"
+    await advance(hass, freezer, 6)  # ...until its normal 10 minutes.
+    assert state(hass, "switch.rad1") == "on"
+
+
+async def test_forced_relay_switched_off_by_hand_goes_back_to_automatic(
+    hass, freezer, relays
+):
+    entry = await setup(hass)
+    manager = entry.runtime_data
+    rad2 = manager.consumers[1].id
+    manager.set_mode(rad2, Mode.FORCED)
+    await hass.async_block_till_done()
+    assert state(hass, "switch.rad2") == "on"
+    await advance(hass, freezer, 2)  # Past GausSolar's own order.
+    hass.states.async_set("switch.rad2", "off")
+    await advance(hass, freezer, 3)
     assert state(hass, "switch.rad2") == "off"
+    assert manager.mode_of(rad2) is Mode.AUTO
 
 
 async def test_discharged_is_remembered_across_a_restart(hass, freezer, relays):
