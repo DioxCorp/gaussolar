@@ -174,6 +174,20 @@ Regla de prioridad: para **aportar calor**, el excedente va siempre primero a lo
 - Potencia nominal propia de cada instancia y corte por 1/10, en lugar del umbral fijo de 50 W.
 - Funcionamiento por cambios de estado, enviando órdenes solo cuando algo cambia, no cada 3 segundos.
 
+## Funciones futuras (acordadas, sin implementar)
+
+Ideas revisadas el 13-12-2026 tras las primeras pruebas reales. Se harán en próximas versiones; cada una se detallará y se probará por separado.
+
+| Tema | Decisión |
+|---|---|
+| Filosofía de calefacción | En casas con poco aislamiento, un acumulador cargado a tope mantiene el calor más que varios a medias: puede aguantar varios días sin sol. Por eso se **concentra el calor**: la prioridad estricta y el modo **Carga** (hasta que corta el termostato físico del radiador) son el uso recomendado para acumuladores; **Templar** queda para habitaciones vacías (humedades). Se **descartan** «saltarse la cola si la siguiente no cabe» y «primero la habitación más fría», porque repartirían el calor. |
+| Límite de corriente por circuito | Se podrá definir un **circuito** (por ejemplo, una planta) con un medidor que mide todo su consumo, incluido el que no gestiona GausSolar (cocina, enchufes), un **límite en amperios** y los consumidores que cuelgan de él. **Antes de encender** un consumidor del circuito, GausSolar comprueba que lo medido más su potencia nominal no pasa del límite; si no cabe, queda en espera aunque haya excedente. Si lo medido se acerca al límite (propuesta: 90 % durante unos 5 s), **corta rápido**: primero las cargas resistivas (la última que entró, primero) y el **aire acondicionado en último lugar**. Los forzados también se cortan: la seguridad de la instalación va antes. Lo cortado pasa a En espera y vuelve con la regla normal. Si el medidor del circuito no responde, no se enciende nada nuevo en él, pero no se apaga lo encendido. Solo protege del disparo **térmico** del magnetotérmico (sobrecarga, tarda segundos o minutos), no del magnético (cortocircuito, instantáneo). El mismo mecanismo servirá para no pasar de la **potencia contratada**. |
+| Por qué en GausSolar y no en Home Assistant | El panel de Energía de Home Assistant solo **mide**: un medidor puede contener a otros, pero no admite un límite ni actúa sobre nada. Una automatización aparte que apagara relés chocaría con GausSolar, que es el único árbitro de sus relés y tomaría ese apagado como una orden manual. Por eso el límite vive dentro de GausSolar. |
+| Forzado con tiempo | Al forzar, elegir la duración (por ejemplo 1 h, 2 h o hasta el reinicio de ciclo) y volver a Automático al acabar, para que un forzado olvidado no vacíe la batería ni tire de red. |
+| Aviso de avería | Avisar (notificación) si un consumidor recibe la orden de encender y no consume, o si su relé o su sonda dejan de responder. |
+| Previsión solar y tarifa | Se usará la previsión de producción y, con la «fuente de control», la red en horas baratas (PVPC) como opción manual y limitada. Con la filosofía de concentrar el calor, la previsión servirá sobre todo para decidir cuándo empezar, no para repartir. |
+| Resumen diario | **No se hará**: la pestaña de Energía de Home Assistant ya lo muestra por consumidor. |
+
 ## Pendiente de decidir
 
 Nada pendiente por ahora. (El nombre GausSolar, dominio `gaussolar`, está comprobado como libre en GitHub y HACS.)
