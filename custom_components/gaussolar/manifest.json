@@ -16,6 +16,7 @@
   "requirements": [],
   "version": "0.0.1",
   "after_dependencies": [
+    "energy",
     "frontend",
     "panel_custom"
   ]

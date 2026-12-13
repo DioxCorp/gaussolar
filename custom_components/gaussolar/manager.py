@@ -44,6 +44,7 @@ from .const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
     CONF_CUTOFF_PCT,
+    CONF_ENERGY_PARENT,
     CONF_INTERNAL_TEMP_SENSOR,
     CONF_KIND,
     CONF_MAX_ROOM_TEMP_C,
@@ -123,6 +124,7 @@ class Consumer:
         self.area_id: str | None = data.get(CONF_AREA)
         self.kind: str = data.get(CONF_KIND, KIND_RESISTIVE_LOAD)
         self.room_probe: str | None = data.get(CONF_ROOM_TEMP_SENSOR)
+        self.energy_parent: str | None = data.get(CONF_ENERGY_PARENT)
         self.max_room_temp_c: float = data.get(
             CONF_MAX_ROOM_TEMP_C, DEFAULT_MAX_ROOM_TEMP_C
         )

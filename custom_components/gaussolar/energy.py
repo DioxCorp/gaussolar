@@ -1,0 +1,239 @@
+"""Energy dashboard: each consumer becomes an individual device.
+
+For a consumer with its own meter, the kWh counter of that same meter
+(same device, same channel) is used; meters often ship it disabled, so it
+is enabled here. A consumer without a meter of its own (none, or one
+shared with other consumers) gets an estimated counter: nominal power
+times the time its relay is on (see sensor.ConsumerEnergySensor).
+
+Only entries added by GausSolar are ever changed or removed; an entry the
+user added, or removed by hand, is left alone. The energy preferences are
+not an API meant for integrations: any failure is logged and skipped.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections import Counter
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.const import UnitOfEnergy
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
+
+from .const import DOMAIN
+
+if TYPE_CHECKING:
+    from .manager import Consumer, GausSolarManager
+
+_LOGGER = logging.getLogger(__name__)
+
+ENERGY_KEY = "energy"
+STORAGE_VERSION = 1
+ENERGY_UNITS = {unit.value for unit in UnitOfEnergy}
+# Tokens of a counter of energy sent back (returned), never consumption.
+_RETURNED = {"ret", "returned", "return", "export", "exported"}
+_TOKEN = re.compile(r"[^a-z0-9]+")
+
+
+def _tokens(text: str | None) -> set[str]:
+    return {t for t in _TOKEN.split((text or "").lower()) if t}
+
+
+def _is_counter(entry: er.RegistryEntry) -> bool:
+    device_class = entry.device_class or entry.original_device_class
+    if device_class != SensorDeviceClass.ENERGY:
+        return False
+    if entry.unit_of_measurement and entry.unit_of_measurement not in ENERGY_UNITS:
+        return False
+    words = _tokens(entry.unique_id) | _tokens(entry.original_name) | _tokens(entry.entity_id)
+    return not words & _RETURNED
+
+
+def find_counter(hass: HomeAssistant, power_sensor: str) -> er.RegistryEntry | None:
+    """The kWh counter of the same meter and channel as the power sensor.
+
+    Channels are told apart by the unique id (for example "switch:0" or
+    phase "a"): the counter sharing most of its words with the power
+    sensor wins. A tie means it cannot be told: None.
+    """
+    registry = er.async_get(hass)
+    power = registry.async_get(power_sensor)
+    if power is None or power.device_id is None:
+        return None
+    candidates = [
+        e
+        for e in er.async_entries_for_device(
+            registry, power.device_id, include_disabled_entities=True
+        )
+        if e.domain == "sensor" and _is_counter(e)
+    ]
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+    words = _tokens(power.unique_id)
+    scored = sorted(
+        ((len(words & _tokens(e.unique_id)), e) for e in candidates),
+        key=lambda pair: pair[0],
+        reverse=True,
+    )
+    if scored[0][0] == scored[1][0]:
+        return None
+    return scored[0][1]
+
+
+def _shared_meters(manager: GausSolarManager) -> set[str]:
+    count = Counter(c.power_sensor for c in manager.consumers if c.power_sensor)
+    return {sensor for sensor, n in count.items() if n > 1}
+
+
+def meter_counter(
+    hass: HomeAssistant, manager: GausSolarManager, consumer: Consumer
+) -> er.RegistryEntry | None:
+    """The consumer's own kWh counter, or None if it needs an estimate."""
+    if not consumer.power_sensor or consumer.power_sensor in _shared_meters(manager):
+        return None
+    counter = find_counter(hass, consumer.power_sensor)
+    if counter is None or counter.disabled_by not in (
+        None,
+        er.RegistryEntryDisabler.INTEGRATION,
+    ):
+        return None  # Disabled by the user: respected.
+    return counter
+
+
+def needs_estimate(
+    hass: HomeAssistant, manager: GausSolarManager, consumer: Consumer
+) -> bool:
+    return meter_counter(hass, manager, consumer) is None
+
+
+def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.energy.{entry_id}")
+
+
+def _wanted(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, dict[str, Any]]:
+    """Per consumer: the entry GausSolar wants in the energy dashboard."""
+    registry = er.async_get(hass)
+    wanted: dict[str, dict[str, Any]] = {}
+    for consumer in manager.consumers:
+        counter = meter_counter(hass, manager, consumer)
+        rate = None
+        if counter is not None:
+            if counter.disabled_by is not None:
+                registry.async_update_entity(counter.entity_id, disabled_by=None)
+                _LOGGER.info(
+                    "%s: enabled the energy counter %s so it records history",
+                    consumer.name,
+                    counter.entity_id,
+                )
+            stat = counter.entity_id
+            rate = consumer.power_sensor
+        else:
+            stat = registry.async_get_entity_id(
+                "sensor", DOMAIN, f"{consumer.id}_{ENERGY_KEY}"
+            )
+            if stat is None:
+                continue
+        wanted[consumer.id] = {
+            "stat": stat,
+            "rate": rate,
+            "name": consumer.name,
+            "parent": consumer.energy_parent,
+        }
+    return wanted
+
+
+async def async_sync(hass: HomeAssistant, manager: GausSolarManager) -> None:
+    """Add, update or remove GausSolar's entries in the energy dashboard."""
+    if "energy" not in hass.config.components:
+        return
+    try:
+        await _async_sync(hass, manager)
+    except Exception:  # noqa: BLE001 - never let this stop GausSolar
+        _LOGGER.warning(
+            "Could not update the energy dashboard; add the consumers by hand",
+            exc_info=True,
+        )
+
+
+async def _async_sync(hass: HomeAssistant, manager: GausSolarManager) -> None:
+    from homeassistant.components.energy.data import async_get_manager
+
+    energy = await async_get_manager(hass)
+    devices: list[dict[str, Any]] = [
+        dict(d) for d in ((energy.data or {}).get("device_consumption") or [])
+    ]
+    store = _store(hass, manager.entry.entry_id)
+    records: dict[str, dict[str, Any]] = (await store.async_load() or {}).get(
+        "consumers", {}
+    )
+    wanted = _wanted(hass, manager)
+    changed = False
+
+    for consumer_id, record in list(records.items()):
+        want = wanted.get(consumer_id)
+        same = want is not None and all(
+            want[key] == record.get(key) for key in ("stat", "rate", "name", "parent")
+        )
+        if same:
+            continue
+        if record.get("added"):
+            before = len(devices)
+            devices = [d for d in devices if d.get("stat_consumption") != record["stat"]]
+            changed |= len(devices) != before
+        del records[consumer_id]
+
+    present = {d.get("stat_consumption") for d in devices}
+    for consumer_id, want in wanted.items():
+        if consumer_id in records:
+            continue
+        added = want["stat"] not in present
+        if added:
+            device: dict[str, Any] = {
+                "stat_consumption": want["stat"],
+                "name": want["name"],
+            }
+            if want["rate"]:
+                device["stat_rate"] = want["rate"]
+            if want["parent"] and want["parent"] in present:
+                device["included_in_stat"] = want["parent"]
+            elif want["parent"]:
+                _LOGGER.warning(
+                    "%s: %s is not an individual device in the energy "
+                    "dashboard, so it cannot contain it",
+                    want["name"],
+                    want["parent"],
+                )
+            devices.append(device)
+            present.add(want["stat"])
+            changed = True
+            _LOGGER.info("%s: added to the energy dashboard", want["name"])
+        records[consumer_id] = {**want, "added": added}
+
+    if changed:
+        await energy.async_update({"device_consumption": devices})
+    await store.async_save({"consumers": records})
+
+
+async def async_remove_all(hass: HomeAssistant, entry_id: str) -> None:
+    """GausSolar removed: take out the entries it added."""
+    store = _store(hass, entry_id)
+    try:
+        records = (await store.async_load() or {}).get("consumers", {})
+        added = {r["stat"] for r in records.values() if r.get("added")}
+        if added and "energy" in hass.config.components:
+            from homeassistant.components.energy.data import async_get_manager
+
+            energy = await async_get_manager(hass)
+            devices = (energy.data or {}).get("device_consumption") or []
+            kept = [d for d in devices if d.get("stat_consumption") not in added]
+            if len(kept) != len(devices):
+                await energy.async_update({"device_consumption": kept})
+    except Exception:  # noqa: BLE001
+        _LOGGER.warning("Could not clean the energy dashboard", exc_info=True)
+    await store.async_remove()
