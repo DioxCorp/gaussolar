@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/gaussolar-icon-dark.svg">
+    <img src="assets/logo/gaussolar-icon-light.svg" alt="GausSolar logo" width="160">
+  </picture>
+</p>
+
 # GausSolar
 
 Solar surplus load manager for Home Assistant: storage heaters, simple radiators and water heaters, switched on and off by PV production, base consumption, battery state of charge and a priority order. Air conditioning comes later.
@@ -7,6 +14,7 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 - Design decisions (in Spanish): [docs/DECISIONES.md](docs/DECISIONES.md)
 - How the code works, step by step for non-programmers (in Spanish): [docs/guia/](docs/guia/README.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Logo and brand files (free to reuse): [assets/logo/](assets/logo/)
 - License: MIT
 
 ## How it decides
