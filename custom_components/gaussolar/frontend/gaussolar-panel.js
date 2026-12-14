@@ -7,10 +7,10 @@ const TEXT = {
     title: "Prioridades",
     intro:
       "Arrastra desde los puntitos para ordenar. El primero de la lista es el primero en arrancar cuando hay excedente y el último en apagarse.",
-    save: "Guardar orden",
+    save: "Guardar",
     saved: "Guardado",
-    undo: "Deshacer cambios",
-    manage: "Añadir o editar consumidores",
+    undo: "Deshacer",
+    manage: "Consumidores",
     automatic: "Automático",
     stopped: "Parado",
     automaticText: "GausSolar enciende y apaga los consumidores según el excedente.",
@@ -23,7 +23,7 @@ const TEXT = {
     wouldOn: "GausSolar lo encendería",
     wouldOff: "GausSolar lo apagaría",
     history: "Historial",
-    historyText: "Una barra por consumidor, en el mismo orden que la lista de prioridades. Pasa el ratón por una barra para ver el nombre, el estado y las horas.",
+    historyText: "Mismo orden que la lista. Pasa el ratón por encima para ver más.",
     today: "Hoy",
     last24: "Últimas 24 h",
     noData: "Sin datos",
@@ -65,10 +65,10 @@ const TEXT = {
     title: "Priorities",
     intro:
       "Drag by the dots to reorder. The first in the list is the first to start when there is surplus and the last to switch off.",
-    save: "Save order",
+    save: "Save",
     saved: "Saved",
-    undo: "Undo changes",
-    manage: "Add or edit consumers",
+    undo: "Undo",
+    manage: "Consumers",
     automatic: "Automatic",
     stopped: "Stopped",
     automaticText: "GausSolar switches the consumers on and off with the surplus.",
@@ -81,7 +81,7 @@ const TEXT = {
     wouldOn: "GausSolar would switch it on",
     wouldOff: "GausSolar would switch it off",
     history: "History",
-    historyText: "One bar per consumer, in the same order as the priority list. Hover over a bar to see its name, state and times.",
+    historyText: "Same order as the list. Hover over a bar for details.",
     today: "Today",
     last24: "Last 24 h",
     noData: "No data",
@@ -154,7 +154,9 @@ const STYLE = `
 .toolbar .logo { width: 32px; height: 32px; margin-left: 4px; }
 .toolbar .name { margin-left: 8px; }
 main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 20px; }
-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+header { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+header .intro-block { grid-column: 1 / span 2; display: flex; flex-direction: column; gap: 14px; justify-content: flex-end; }
+@media (max-width: 640px) { header { grid-template-columns: minmax(0, 1fr); } header .intro-block { grid-column: 1; } .actions { gap: 8px; flex-wrap: nowrap; } .actions .pill { padding: 0 12px; } }
 h1 { margin: 0; font-size: 28px; font-weight: 400; }
 .intro { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--gs-muted); max-width: 560px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -202,13 +204,13 @@ select.purpose { flex: none; width: 170px; max-width: 100%; height: 32px; border
 .icon { width: 44px; height: 44px; border: none; background: transparent; border-radius: 50%; color: var(--primary-text-color, #e1e1e1); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .icon:hover:not(:disabled) { background: rgba(127, 127, 127, 0.16); }
 .icon:disabled { opacity: 0.25; cursor: default; }
-.control { padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; border-left: 6px solid var(--gs-control); }
-.control .what { flex: 1 1 260px; }
+.control { grid-column: 3 / span 2; padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; border-left: 6px solid var(--gs-control); }
+@media (max-width: 640px) { .control { grid-column: 1; order: -1; } }
 .control .state { font-size: 20px; font-weight: 500; display: flex; align-items: center; gap: 10px; }
 .control .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--gs-control); }
 .control .text { font-size: 14px; color: var(--gs-muted); margin-top: 4px; line-height: 1.4; }
-.pill.stop { border: none; background: #e53935; color: #fff; font-weight: 700; padding: 0 28px; height: 48px; border-radius: 24px; }
-.pill.resume { border: none; background: #43a047; color: #fff; }
+.pill.stop { border: none; background: #e53935; color: #fff; font-weight: 700; height: 48px; border-radius: 24px; width: 100%; }
+.pill.resume { border: none; background: #43a047; color: #fff; font-weight: 700; height: 48px; border-radius: 24px; width: 100%; }
 .log { padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .log .what { flex: 1 1 260px; }
 .log .label { font-size: 16px; font-weight: 500; }
@@ -394,34 +396,35 @@ class GausSolarPanel extends HTMLElement {
     const data = this._data;
     const edited = this._order !== null;
 
+    // State of the automation and the button to change it, in the header
+    // (over Battery and Loads at once): the state as text, the order as a verb.
     const control = el(
       "section",
-      { class: "card control", "aria-live": "polite" },
-      el(
-        "div",
-        { class: "what" },
-        el("div", { class: "state" }, el("span", { class: "dot" }), data.automatic ? t.automatic : t.stopped),
-        el("div", { class: "text" }, data.automatic ? t.automaticText : t.stoppedText)
-      ),
+      { class: "card control", "aria-live": "polite", title: data.automatic ? t.automaticText : t.stoppedText },
+      el("div", { class: "state" }, el("span", { class: "dot" }), data.automatic ? t.automatic : t.stopped),
       data.automatic
         ? el("button", { type: "button", class: "pill stop", onclick: () => this._setAutomatic(false) }, t.stop)
         : el("button", { type: "button", class: "pill resume", onclick: () => { if (confirm(t.confirmResume)) this._setAutomatic(true); } }, t.resume)
     );
     control.style.setProperty("--gs-control", data.automatic ? "#43a047" : "#e53935");
-    main.append(control);
 
     main.append(
       el(
         "header",
         {},
-        el("div", {}, el("h1", {}, t.title), el("p", { class: "intro" }, t.intro)),
         el(
+          "div",
+          { class: "intro-block" },
+          el("div", {}, el("h1", {}, t.title), el("p", { class: "intro" }, t.intro)),
+          el(
           "div",
           { class: "actions" },
           el("button", { type: "button", class: "pill outline manage", onclick: () => this._navigate("/config/integrations/integration/gaussolar") }, el("span", { html: ICON_GEAR }), t.manage),
           el("button", { type: "button", class: "pill outline", disabled: !edited, onclick: () => this._setOrder(data.consumers.map((c) => c.id)) }, t.undo),
           el("button", { type: "button", class: "pill filled", disabled: !edited, onclick: () => this._save() }, edited ? t.save : t.saved)
-        )
+          )
+        ),
+        control
       )
     );
     if (this._error) main.append(el("div", { class: "error", role: "alert" }, this._error));
