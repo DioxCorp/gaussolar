@@ -6,7 +6,7 @@ const TEXT = {
   es: {
     title: "Prioridades",
     intro:
-      "Arrastra o usa las flechas para ordenar. El primero de la lista es el primero en arrancar cuando hay excedente y el último en apagarse.",
+      "Arrastra desde los puntitos para ordenar. El primero de la lista es el primero en arrancar cuando hay excedente y el último en apagarse.",
     save: "Guardar orden",
     saved: "Guardado",
     undo: "Deshacer cambios",
@@ -38,8 +38,7 @@ const TEXT = {
     noLimit: "Sin límite",
     noBattery: "Sin batería",
     low: "baja",
-    up: "Subir",
-    down: "Bajar",
+    drag: "Arrastrar para ordenar (o flechas del teclado):",
     legend: "Colores de estado",
     empty: "Todavía no hay consumidores. Añádelos en Ajustes → Dispositivos y servicios → GausSolar.",
     notLoaded: "GausSolar no está en marcha.",
@@ -48,10 +47,8 @@ const TEXT = {
     storage_heater: "Acumulador",
     room: "hab.",
     internal: "int.",
-    forced_mode: "modo Forzado",
-    off_mode: "modo Apagado",
     purpose: "Finalidad",
-    charge: "Carga (hasta que corte su termostato)",
+    charge: "Carga",
     temper: "Templar",
     purposeError: "No se pudo cambiar la finalidad",
     states: {
@@ -67,7 +64,7 @@ const TEXT = {
   en: {
     title: "Priorities",
     intro:
-      "Drag or use the arrows to reorder. The first in the list is the first to start when there is surplus and the last to switch off.",
+      "Drag by the dots to reorder. The first in the list is the first to start when there is surplus and the last to switch off.",
     save: "Save order",
     saved: "Saved",
     undo: "Undo changes",
@@ -99,8 +96,7 @@ const TEXT = {
     noLimit: "No limit",
     noBattery: "No battery",
     low: "low",
-    up: "Move up",
-    down: "Move down",
+    drag: "Drag to reorder (or keyboard arrows):",
     legend: "State colours",
     empty: "No consumers yet. Add them in Settings → Devices & services → GausSolar.",
     notLoaded: "GausSolar is not running.",
@@ -109,10 +105,8 @@ const TEXT = {
     storage_heater: "Storage heater",
     room: "room",
     internal: "int.",
-    forced_mode: "Forced mode",
-    off_mode: "Off mode",
     purpose: "Purpose",
-    charge: "Charge (until its thermostat cuts)",
+    charge: "Charge",
     temper: "Temper",
     purposeError: "Could not change the purpose",
     states: {
@@ -182,24 +176,27 @@ li { padding: 10px 12px 10px 8px; display: flex; flex-wrap: wrap; align-items: c
 li:hover { background: var(--secondary-background-color, #242424); }
 li.dragging { opacity: 0.4; }
 li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
-.handle { cursor: grab; color: var(--gs-muted); display: flex; padding: 8px 2px; touch-action: none; }
+.handle { cursor: grab; color: var(--gs-muted); display: flex; padding: 10px 4px; touch-action: none; border: none; background: transparent; border-radius: 8px; }
+.handle:active { cursor: grabbing; }
+.handle:focus-visible { outline: 2px solid var(--gs-primary); }
 .pos { width: 36px; height: 36px; border-radius: 50%; background: var(--secondary-background-color, #2e2e2e); display: flex; align-items: center; justify-content: center; font-weight: 500; flex: none; }
 .who { flex: 1 1 200px; min-width: 0; }
 .who .name { font-size: 16px; font-weight: 500; }
-.who .detail { font-size: 13px; color: var(--gs-muted); margin-top: 2px; }
-.who select.purpose { margin-top: 6px; max-width: 100%; height: 32px; border-radius: 8px; padding: 0 8px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 13px; }
+.who .detail { font-size: 13px; color: var(--gs-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+select.purpose { flex: none; width: 170px; max-width: 100%; height: 32px; border-radius: 8px; padding: 0 8px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 13px; }
 .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .power { font-size: 14px; font-weight: 500; width: 72px; text-align: right; }
-.arrows { display: flex; gap: 2px; }
 .meta { display: contents; }
 @media (max-width: 640px) {
   li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 6px; align-items: center; padding: 8px 4px; }
   .handle { grid-column: 1; grid-row: 1 / span 2; }
   .pos { grid-column: 2; grid-row: 1 / span 2; width: 32px; height: 32px; }
   .who { grid-column: 3; grid-row: 1; }
-  .meta { display: flex; align-items: center; gap: 10px; grid-column: 3; grid-row: 2; }
+  .meta { display: flex; align-items: center; gap: 10px; grid-column: 3 / span 2; grid-row: 2; }
   .power { width: auto; text-align: left; }
-  .arrows { grid-column: 4; grid-row: 1 / span 2; flex-direction: column; gap: 0; }
+  .who { grid-column: 3 / span 2; }
+  select.purpose { order: 3; flex: 1 1 120px; min-width: 0; width: auto; }
+  .who .detail { white-space: normal; }
   .icon { width: 40px; height: 40px; }
 }
 .icon { width: 44px; height: 44px; border: none; background: transparent; border-radius: 50%; color: var(--primary-text-color, #e1e1e1); cursor: pointer; display: flex; align-items: center; justify-content: center; }
@@ -236,9 +233,7 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .error { color: var(--error-color, #ef5350); font-size: 14px; }
 `;
 
-const ICON_UP = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/></svg>';
 const ICON_GEAR = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 15.5A3.5 3.5 0 0 1 8.5 12 3.5 3.5 0 0 1 12 8.5a3.5 3.5 0 0 1 3.5 3.5 3.5 3.5 0 0 1-3.5 3.5m7.43-2.53c.04-.32.07-.64.07-.97s-.03-.66-.07-1l2.11-1.63c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.31-.61-.22l-2.49 1c-.52-.39-1.06-.73-1.69-.98l-.37-2.65A.506.506 0 0 0 14 2h-4c-.25 0-.46.18-.5.42l-.37 2.65c-.63.25-1.17.59-1.69.98l-2.49-1c-.22-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64L4.57 11c-.04.34-.07.67-.07 1s.03.65.07.97l-2.11 1.66c-.19.15-.25.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1.01c.52.4 1.06.74 1.69.99l.37 2.65c.04.24.25.42.5.42h4c.25 0 .46-.18.5-.42l.37-2.65c.63-.26 1.17-.59 1.69-.99l2.49 1.01c.22.08.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64z"/></svg>';
-const ICON_DOWN = '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg>';
 const ICON_DRAG = '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4m6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4M9 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4m6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4m-6 7a2 2 0 1 1 0 4 2 2 0 0 1 0-4m6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4"/></svg>';
 
 function el(tag, attrs = {}, ...children) {
@@ -352,7 +347,7 @@ class GausSolarPanel extends HTMLElement {
     if (target < 0 || target >= ids.length) return;
     [ids[index], ids[target]] = [ids[target], ids[index]];
     // Keep keyboard focus on the same arrow of the moved consumer.
-    this._focus = ids[target] + (delta < 0 ? ":up" : ":down");
+    this._focus = ids[target] + ":handle";
     this._setOrder(ids);
   }
 
@@ -627,7 +622,7 @@ class GausSolarPanel extends HTMLElement {
 
   _purposeSelect(c, t) {
     // Charge, or Templar with a range of the internal probe ("60-90").
-    const select = el("select", { class: "purpose", draggable: "false", "aria-label": t.purpose + " " + c.name });
+    const select = el("select", { class: "purpose", "aria-label": t.purpose + " " + c.name });
     select.append(el("option", { value: "" }, t.charge));
     for (const range of (this._data && this._data.temper_ranges) || []) {
       select.append(el("option", { value: range }, t.temper + " " + range.replace("-", "–") + " °C"));
@@ -642,7 +637,6 @@ class GausSolarPanel extends HTMLElement {
     };
     select.addEventListener("focus", () => (this._picking = true));
     select.addEventListener("blur", done);
-    select.addEventListener("dragstart", (ev) => { ev.preventDefault(); ev.stopPropagation(); });
     select.addEventListener("change", async () => {
       try {
         await this._hass.connection.sendMessagePromise({
@@ -662,62 +656,93 @@ class GausSolarPanel extends HTMLElement {
   }
 
   _row(c, index, count, t) {
-    const parts = [t[c.kind] || c.kind];
-    if (c.area) parts.push(c.area);
+    // Only what the name, the chip and the select do not already say: the
+    // temperatures of a storage heater, the type of anything else.
+    const parts = c.kind === "storage_heater" ? [] : [t[c.kind] || c.kind];
     const room = degrees(c.room_temp_c);
     const internal = degrees(c.internal_temp_c);
     if (room) parts.push(room + " " + t.room);
     if (internal) parts.push(internal + " " + t.internal);
-    if (c.mode === "forced") parts.push(t.forced_mode);
-    if (c.mode === "off") parts.push(t.off_mode);
+    if (!parts.length) parts.push(t[c.kind] || c.kind); // a heater without probes
     if (this._data && !this._data.automatic) {
       parts.push(c.relay_on ? t.relayOn : t.relayOff);
       if (c.wanted_on !== c.relay_on) parts.push(c.wanted_on ? t.wouldOn : t.wouldOff);
     }
 
+    const handle = el("button", {
+      type: "button",
+      class: "handle",
+      html: ICON_DRAG,
+      "data-focus": c.id + ":handle",
+      "aria-label": t.drag + " " + c.name,
+    });
     const row = el(
       "li",
-      { class: "card", draggable: "true", "data-id": c.id },
-      el("span", { class: "handle", html: ICON_DRAG }),
+      { class: "card", "data-id": c.id },
+      handle,
       el("div", { class: "pos" }, String(index + 1)),
-      el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail" }, parts.join(" · ")), c.can_temper ? this._purposeSelect(c, t) : null),
-      el("div", { class: "meta" }, chip(c.state, t), el("div", { class: "power" }, watts(c.power_w))),
-      el(
-        "div",
-        { class: "arrows" },
-        el("button", { type: "button", class: "icon", html: ICON_UP, "data-focus": c.id + ":up", disabled: index === 0, "aria-label": t.up + " " + c.name, onclick: () => this._move(index, -1) }),
-        el("button", { type: "button", class: "icon", html: ICON_DOWN, "data-focus": c.id + ":down", disabled: index === count - 1, "aria-label": t.down + " " + c.name, onclick: () => this._move(index, 1) })
-      )
+      el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail", title: parts.join(" · ") }, parts.join(" · "))),
+      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : null, chip(c.state, t), el("div", { class: "power" }, watts(c.power_w)))
     );
-    row.addEventListener("dragstart", (ev) => {
+    handle.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+        ev.preventDefault();
+        this._move(index, ev.key === "ArrowUp" ? -1 : 1);
+      }
+    });
+    // Dragging by the handle with pointer events: mouse, finger and pen alike
+    // (the browser's own drag and drop does not work on phones).
+    let over = null;
+    const rowAt = (x, y) => {
+      const hit = this.shadowRoot.elementFromPoint(x, y);
+      const li = hit && hit.closest("li[data-id]");
+      return li && li !== row ? li : null;
+    };
+    const clear = () => {
+      if (over) over.classList.remove("over");
+      over = null;
+    };
+    handle.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      try {
+        handle.setPointerCapture(ev.pointerId);
+      } catch (err) {
+        // Not capturable (e.g. already released): moves still reach the handle.
+      }
       this._dragId = c.id;
       row.classList.add("dragging");
-      ev.dataTransfer.effectAllowed = "move";
-      ev.dataTransfer.setData("text/plain", c.id);
     });
-    row.addEventListener("dragend", () => {
-      this._dragId = null;
+    handle.addEventListener("pointermove", (ev) => {
+      if (this._dragId !== c.id) return;
+      const target = rowAt(ev.clientX, ev.clientY);
+      if (target !== over) {
+        clear();
+        over = target;
+        if (over) over.classList.add("over");
+      }
+      // Near the top or bottom of the screen: scroll, for long lists on a phone.
+      if (ev.clientY < 60) window.scrollBy(0, -12);
+      else if (ev.clientY > window.innerHeight - 60) window.scrollBy(0, 12);
+    });
+    const finish = (drop) => {
+      if (this._dragId !== c.id) return;
+      const target = over && over.dataset.id;
+      clear();
       row.classList.remove("dragging");
-      if (this._pending) {
+      this._dragId = null;
+      if (drop && target && target !== c.id) {
+        const ids = this._ids.filter((id) => id !== c.id);
+        ids.splice(ids.indexOf(target) + (this._ids.indexOf(target) > index ? 1 : 0), 0, c.id);
+        this._pending = false;
+        this._setOrder(ids);
+      } else if (this._pending) {
         this._pending = false;
         this._render();
       }
-    });
-    row.addEventListener("dragover", (ev) => {
-      if (!this._dragId || this._dragId === c.id) return;
-      ev.preventDefault();
-      row.classList.add("over");
-    });
-    row.addEventListener("dragleave", () => row.classList.remove("over"));
-    row.addEventListener("drop", (ev) => {
-      ev.preventDefault();
-      row.classList.remove("over");
-      const from = this._dragId;
-      if (!from || from === c.id) return;
-      const ids = this._ids.filter((id) => id !== from);
-      ids.splice(ids.indexOf(c.id) + (this._ids.indexOf(from) < index ? 1 : 0), 0, from);
-      this._setOrder(ids);
-    });
+    };
+    handle.addEventListener("pointerup", () => finish(true));
+    handle.addEventListener("pointercancel", () => finish(false));
     return row;
   }
 }
