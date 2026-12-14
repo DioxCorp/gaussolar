@@ -7,10 +7,10 @@ const TEXT = {
     title: "Prioridades",
     intro:
       "Arrastra desde los puntitos para ordenar. El primero de la lista es el primero en arrancar cuando hay excedente y el último en apagarse.",
-    save: "Guardar orden",
+    save: "Guardar",
     saved: "Guardado",
-    undo: "Deshacer cambios",
-    manage: "Añadir o editar consumidores",
+    undo: "Deshacer",
+    manage: "Consumidores",
     automatic: "Automático",
     stopped: "Parado",
     automaticText: "GausSolar enciende y apaga los consumidores según el excedente.",
@@ -23,7 +23,7 @@ const TEXT = {
     wouldOn: "GausSolar lo encendería",
     wouldOff: "GausSolar lo apagaría",
     history: "Historial",
-    historyText: "Una barra por consumidor, en el mismo orden que la lista de prioridades. Pasa el ratón por una barra para ver el nombre, el estado y las horas.",
+    historyText: "Mismo orden que la lista. Pasa el ratón por encima para ver más.",
     today: "Hoy",
     last24: "Últimas 24 h",
     noData: "Sin datos",
@@ -51,6 +51,9 @@ const TEXT = {
     charge: "Carga",
     temper: "Templar",
     purposeError: "No se pudo cambiar la finalidad",
+    modes: { auto: "Automático", forced: "Forzado", off: "Apagado" },
+    changeMode: "Cambiar el modo de",
+    modeError: "No se pudo cambiar el modo",
     states: {
       charging: "Cargando",
       tempering: "Templando",
@@ -65,10 +68,10 @@ const TEXT = {
     title: "Priorities",
     intro:
       "Drag by the dots to reorder. The first in the list is the first to start when there is surplus and the last to switch off.",
-    save: "Save order",
+    save: "Save",
     saved: "Saved",
-    undo: "Undo changes",
-    manage: "Add or edit consumers",
+    undo: "Undo",
+    manage: "Consumers",
     automatic: "Automatic",
     stopped: "Stopped",
     automaticText: "GausSolar switches the consumers on and off with the surplus.",
@@ -81,7 +84,7 @@ const TEXT = {
     wouldOn: "GausSolar would switch it on",
     wouldOff: "GausSolar would switch it off",
     history: "History",
-    historyText: "One bar per consumer, in the same order as the priority list. Hover over a bar to see its name, state and times.",
+    historyText: "Same order as the list. Hover over a bar for details.",
     today: "Today",
     last24: "Last 24 h",
     noData: "No data",
@@ -109,6 +112,9 @@ const TEXT = {
     charge: "Charge",
     temper: "Temper",
     purposeError: "Could not change the purpose",
+    modes: { auto: "Automatic", forced: "Forced", off: "Off" },
+    changeMode: "Change the mode of",
+    modeError: "Could not change the mode",
     states: {
       charging: "Charging",
       tempering: "Tempering",
@@ -154,7 +160,9 @@ const STYLE = `
 .toolbar .logo { width: 32px; height: 32px; margin-left: 4px; }
 .toolbar .name { margin-left: 8px; }
 main { max-width: 920px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 20px; }
-header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+header { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+header .intro-block { grid-column: 1 / span 2; display: flex; flex-direction: column; gap: 14px; justify-content: flex-end; }
+@media (max-width: 640px) { header { grid-template-columns: minmax(0, 1fr); } header .intro-block { grid-column: 1; } .actions { gap: 8px; flex-wrap: nowrap; } .actions .pill { padding: 0 12px; } }
 h1 { margin: 0; font-size: 28px; font-weight: 400; }
 .intro { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--gs-muted); max-width: 560px; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -172,7 +180,7 @@ button { font-family: inherit; }
 .stat .label { font-size: 12px; color: var(--gs-muted); }
 .stat .value { font-size: 22px; margin-top: 4px; }
 ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-li { padding: 10px 12px 10px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; transition: background 0.15s; }
+li { position: relative; padding: 10px 12px 10px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; transition: background 0.15s; }
 li:hover { background: var(--secondary-background-color, #242424); }
 li.dragging { opacity: 0.4; }
 li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
@@ -185,6 +193,15 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .who .detail { font-size: 13px; color: var(--gs-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 select.purpose { flex: none; width: 170px; max-width: 100%; height: 32px; border-radius: 8px; padding: 0 8px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 13px; }
 .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+button.chipbtn { border: none; background: transparent; padding: 0; cursor: pointer; border-radius: 14px; flex: none; }
+button.chipbtn:focus-visible { outline: 2px solid var(--gs-primary); outline-offset: 2px; }
+.chip .caret { margin-left: 4px; font-size: 10px; opacity: 0.8; }
+.modemenu { position: absolute; z-index: 5; min-width: 150px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--gs-card); border: 1px solid var(--gs-border); border-radius: 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
+.modemenu button { height: 40px; border: none; background: transparent; color: var(--primary-text-color, #e1e1e1); text-align: left; padding: 0 12px; border-radius: 8px; font-size: 14px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.modemenu button:hover, .modemenu button:focus-visible { background: rgba(127, 127, 127, 0.16); outline: none; }
+.modemenu button[aria-checked="true"] { font-weight: 700; color: var(--gs-primary); }
+.modemenu .tick { width: 14px; }
+li .chip { width: 104px; justify-content: center; padding: 0 8px; flex: none; } /* one aligned column */
 .power { font-size: 14px; font-weight: 500; width: 72px; text-align: right; }
 .meta { display: contents; }
 @media (max-width: 640px) {
@@ -192,23 +209,24 @@ select.purpose { flex: none; width: 170px; max-width: 100%; height: 32px; border
   .handle { grid-column: 1; grid-row: 1 / span 2; }
   .pos { grid-column: 2; grid-row: 1 / span 2; width: 32px; height: 32px; }
   .who { grid-column: 3; grid-row: 1; }
-  .meta { display: flex; align-items: center; gap: 10px; grid-column: 3 / span 2; grid-row: 2; }
-  .power { width: auto; text-align: left; }
+  .meta { display: flex; align-items: center; gap: 8px; grid-column: 3 / span 2; grid-row: 2; }
+  .power { width: auto; text-align: left; white-space: nowrap; }
+  li .chip { width: auto; padding: 0 10px; }
   .who { grid-column: 3 / span 2; }
-  select.purpose { order: 3; flex: 1 1 120px; min-width: 0; width: auto; }
+  select.purpose { order: 3; flex: 1 1 120px; min-width: 0; width: auto; padding: 0 2px 0 6px; }
   .who .detail { white-space: normal; }
   .icon { width: 40px; height: 40px; }
 }
 .icon { width: 44px; height: 44px; border: none; background: transparent; border-radius: 50%; color: var(--primary-text-color, #e1e1e1); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .icon:hover:not(:disabled) { background: rgba(127, 127, 127, 0.16); }
 .icon:disabled { opacity: 0.25; cursor: default; }
-.control { padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; border-left: 6px solid var(--gs-control); }
-.control .what { flex: 1 1 260px; }
+.control { grid-column: 3 / span 2; padding: 14px 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; border-left: 6px solid var(--gs-control); }
+@media (max-width: 640px) { .control { grid-column: 1; order: -1; } }
 .control .state { font-size: 20px; font-weight: 500; display: flex; align-items: center; gap: 10px; }
 .control .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--gs-control); }
 .control .text { font-size: 14px; color: var(--gs-muted); margin-top: 4px; line-height: 1.4; }
-.pill.stop { border: none; background: #e53935; color: #fff; font-weight: 700; padding: 0 28px; height: 48px; border-radius: 24px; }
-.pill.resume { border: none; background: #43a047; color: #fff; }
+.pill.stop { border: none; background: #e53935; color: #fff; font-weight: 700; height: 48px; border-radius: 24px; width: 100%; }
+.pill.resume { border: none; background: #43a047; color: #fff; font-weight: 700; height: 48px; border-radius: 24px; width: 100%; }
 .log { padding: 16px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .log .what { flex: 1 1 260px; }
 .log .label { font-size: 16px; font-weight: 500; }
@@ -394,34 +412,35 @@ class GausSolarPanel extends HTMLElement {
     const data = this._data;
     const edited = this._order !== null;
 
+    // State of the automation and the button to change it, in the header
+    // (over Battery and Loads at once): the state as text, the order as a verb.
     const control = el(
       "section",
-      { class: "card control", "aria-live": "polite" },
-      el(
-        "div",
-        { class: "what" },
-        el("div", { class: "state" }, el("span", { class: "dot" }), data.automatic ? t.automatic : t.stopped),
-        el("div", { class: "text" }, data.automatic ? t.automaticText : t.stoppedText)
-      ),
+      { class: "card control", "aria-live": "polite", title: data.automatic ? t.automaticText : t.stoppedText },
+      el("div", { class: "state" }, el("span", { class: "dot" }), data.automatic ? t.automatic : t.stopped),
       data.automatic
         ? el("button", { type: "button", class: "pill stop", onclick: () => this._setAutomatic(false) }, t.stop)
         : el("button", { type: "button", class: "pill resume", onclick: () => { if (confirm(t.confirmResume)) this._setAutomatic(true); } }, t.resume)
     );
     control.style.setProperty("--gs-control", data.automatic ? "#43a047" : "#e53935");
-    main.append(control);
 
     main.append(
       el(
         "header",
         {},
-        el("div", {}, el("h1", {}, t.title), el("p", { class: "intro" }, t.intro)),
         el(
+          "div",
+          { class: "intro-block" },
+          el("div", {}, el("h1", {}, t.title), el("p", { class: "intro" }, t.intro)),
+          el(
           "div",
           { class: "actions" },
           el("button", { type: "button", class: "pill outline manage", onclick: () => this._navigate("/config/integrations/integration/gaussolar") }, el("span", { html: ICON_GEAR }), t.manage),
           el("button", { type: "button", class: "pill outline", disabled: !edited, onclick: () => this._setOrder(data.consumers.map((c) => c.id)) }, t.undo),
           el("button", { type: "button", class: "pill filled", disabled: !edited, onclick: () => this._save() }, edited ? t.save : t.saved)
-        )
+          )
+        ),
+        control
       )
     );
     if (this._error) main.append(el("div", { class: "error", role: "alert" }, this._error));
@@ -625,7 +644,9 @@ class GausSolarPanel extends HTMLElement {
     const select = el("select", { class: "purpose", "aria-label": t.purpose + " " + c.name });
     select.append(el("option", { value: "" }, t.charge));
     for (const range of (this._data && this._data.temper_ranges) || []) {
-      select.append(el("option", { value: range }, t.temper + " " + range.replace("-", "–") + " °C"));
+      // On a phone without "°C", so it fits next to the chip.
+      const unit = window.matchMedia("(max-width: 640px)").matches ? "" : " °C";
+      select.append(el("option", { value: range }, t.temper + " " + range.replace("-", "–") + unit));
     }
     select.value = c.temper_range || "";
     const done = () => {
@@ -655,6 +676,68 @@ class GausSolarPanel extends HTMLElement {
     return select;
   }
 
+  _stateButton(c, t, getRow) {
+    // The state chip; in Automatic it also opens the mode menu (Automatic,
+    // Forced, Off), the same as the thermostat or the mode selector.
+    const badge = chip(c.state, t);
+    if (!this._data || !this._data.automatic) return badge;
+    badge.append(el("span", { class: "caret", "aria-hidden": "true" }, "▾"));
+    const button = el("button", { type: "button", class: "chipbtn", "aria-haspopup": "menu", "aria-label": t.changeMode + " " + c.name }, badge);
+    button.addEventListener("click", () => this._openModeMenu(c, t, button, getRow()));
+    return button;
+  }
+
+  _openModeMenu(c, t, button, row) {
+    if (this._closeMenu) this._closeMenu();
+    this._picking = true; // no redraw while the menu is open
+    const menu = el("div", { class: "modemenu", role: "menu" });
+    const close = () => {
+      menu.remove();
+      this.shadowRoot.removeEventListener("pointerdown", outside, true);
+      this.shadowRoot.removeEventListener("keydown", escape, true);
+      this._closeMenu = null;
+      this._picking = false;
+      if (this._pending) {
+        this._pending = false;
+        this._render();
+      }
+    };
+    const outside = (ev) => { if (!menu.contains(ev.composedPath()[0])) close(); };
+    const escape = (ev) => { if (ev.key === "Escape") { close(); button.focus(); } };
+    for (const mode of ["auto", "forced", "off"]) {
+      const current = c.mode === mode;
+      menu.append(
+        el(
+          "button",
+          { type: "button", role: "menuitemradio", "aria-checked": String(current), onclick: async () => {
+            close();
+            if (current) return;
+            try {
+              await this._hass.connection.sendMessagePromise({ type: "gaussolar/set_mode", consumer_id: c.id, mode });
+              this._error = null;
+            } catch (err) {
+              this._error = t.modeError + (err && err.message ? ": " + err.message : "");
+              this._render();
+            }
+          } },
+          el("span", { class: "tick" }, current ? "✓" : ""),
+          t.modes[mode]
+        )
+      );
+    }
+    row.append(menu);
+    // Under the chip, its right edge on the chip's right edge.
+    const r = row.getBoundingClientRect();
+    const b = button.getBoundingClientRect();
+    menu.style.top = Math.round(b.bottom - r.top + 4) + "px";
+    menu.style.right = Math.max(4, Math.round(r.right - b.right)) + "px";
+    this._closeMenu = close;
+    this.shadowRoot.addEventListener("pointerdown", outside, true);
+    this.shadowRoot.addEventListener("keydown", escape, true);
+    const first = menu.querySelector('[aria-checked="true"]') || menu.querySelector("button");
+    first.focus();
+  }
+
   _row(c, index, count, t) {
     // Only what the name, the chip and the select do not already say: the
     // temperatures of a storage heater, the type of anything else.
@@ -682,7 +765,7 @@ class GausSolarPanel extends HTMLElement {
       handle,
       el("div", { class: "pos" }, String(index + 1)),
       el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail", title: parts.join(" · ") }, parts.join(" · "))),
-      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : null, chip(c.state, t), el("div", { class: "power" }, watts(c.power_w)))
+      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : null, this._stateButton(c, t, () => row), el("div", { class: "power" }, watts(c.power_w)))
     );
     handle.addEventListener("keydown", (ev) => {
       if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
