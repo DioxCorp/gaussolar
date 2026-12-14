@@ -9,7 +9,7 @@
 
 Solar surplus load manager for Home Assistant: storage heaters, simple radiators and water heaters, switched on and off by PV production, base consumption, battery state of charge and a priority order. Air conditioning comes later.
 
-> **Status: beta (0.2.0b4).** Try it first in a test installation. A new installation starts **Stopped**: it touches no relay until you switch it to Automatic.
+> **Status: beta (0.2.0b5).** Try it first in a test installation. A new installation starts **Stopped**: it touches no relay until you switch it to Automatic.
 
 - Design decisions (in Spanish): [docs/DECISIONES.md](docs/DECISIONES.md)
 - How the code works, step by step for non-programmers (in Spanish): [docs/guia/](docs/guia/README.md)
