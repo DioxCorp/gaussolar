@@ -304,6 +304,8 @@ class Engine:
         self._modes: dict[str, Mode] = {}
         # Forced loads in Templar: their heat/rest phase. Only HEATING is ON.
         self._forced_temper: dict[str, ForcedTemperPhase] = {}
+        # Forced + Templar heating: since when its relay is ON (1/10 grace).
+        self._forced_heat_since: dict[str, datetime] = {}
         self._on_since: dict[str, datetime] = {}
         # 1/10 rule: loads past their grace period, and since when below 1/10.
         self._past_grace: set[str] = set()
@@ -363,6 +365,15 @@ class Engine:
     def forced_temper_phase(self, load_id: str) -> ForcedTemperPhase | None:
         """Heat/rest phase of a Forced + Templar load (None otherwise)."""
         return self._forced_temper.get(load_id)
+
+    @property
+    def forced_temper_phases(self) -> dict[str, ForcedTemperPhase]:
+        """Heating or resting Forced + Templar loads (to persist them)."""
+        return {
+            load_id: phase
+            for load_id, phase in self._forced_temper.items()
+            if phase is not ForcedTemperPhase.FRESH
+        }
 
     @property
     def committed_power_w(self) -> float:
@@ -435,6 +446,13 @@ class Engine:
                 deadlines.append(self._below_since[load_id] + config.cutoff_hold)
             elif load_id not in self._past_grace:
                 deadlines.append(self._on_since[load_id] + config.cutoff_grace)
+        for load_id, since in self._forced_heat_since.items():
+            if not self._by_id[load_id].has_power_meter:
+                continue
+            if load_id in self._below_since:
+                deadlines.append(self._below_since[load_id] + config.cutoff_hold)
+            elif load_id not in self._past_grace:
+                deadlines.append(since + config.cutoff_grace)
         if self._battery_shed_since is not None:
             deadlines.append(self._battery_shed_since + config.stop_delay)
         if self._next_reset is not None and (
@@ -525,20 +543,29 @@ class Engine:
         """Loads ON in Automatic with their start time, in start order."""
         return [(load_id, self._on_since[load_id]) for load_id in self._on]
 
-    def restore_modes(self, modes: Mapping[str, Mode]) -> None:
+    def restore_modes(
+        self,
+        modes: Mapping[str, Mode],
+        phases: Mapping[str, ForcedTemperPhase] | None = None,
+    ) -> None:
         """Put the manual modes back after a restart, without commands.
 
         Only right after creating the engine (nothing ON yet): Forced loads
         are then reported in :attr:`relays_on` and the caller switches them
-        on. Unknown ids are ignored.
+        on. A Forced + Templar load goes on with its saved phase: heating up
+        to the top, or resting until below the bottom (also when the phase
+        is not known). Unknown ids are ignored.
         """
+        phases = phases or {}
         for load_id, mode in modes.items():
             if load_id in self._by_id and load_id not in self._on:
                 self._set_mode_quietly(load_id, mode)
                 if load_id in self._forced_temper:
-                    # Not known whether it was heating: it rests until the
-                    # probe is below the bottom of its range.
-                    self._forced_temper[load_id] = ForcedTemperPhase.RESTING
+                    self._forced_temper[load_id] = (
+                        ForcedTemperPhase.HEATING
+                        if phases.get(load_id) is ForcedTemperPhase.HEATING
+                        else ForcedTemperPhase.RESTING
+                    )
 
     def set_mode(self, load_id: str, mode: Mode) -> list[Command]:
         """Change the manual mode of one load; returns the relay command, if any.
@@ -594,8 +621,10 @@ class Engine:
         """Change Charge/Templar (and the Templar range) of one load.
 
         The load gets a fresh start: no longer DISCHARGED or NO_READING, so
-        it is checked again against its new goal. A load ON in Automatic
-        stays ON. A Forced load starts its new Forced cycle.
+        it is checked again against its new goal. Nothing is switched just
+        for the change: a load ON stays ON (Forced too, it keeps heating
+        towards its new range) and a waiting load keeps its wait. A Forced
+        load that was resting decides again against its new range.
         """
         old = self._by_id[load_id]
         new = replace(
@@ -615,6 +644,9 @@ class Engine:
         self._below_since.pop(load_id, None)
         if self._modes.get(load_id) is Mode.FORCED:
             self._set_mode_quietly(load_id, Mode.FORCED)
+            if was_on and load_id in self._forced_temper:
+                # Already heating: no OFF then ON, it heats on to the new top.
+                self._forced_temper[load_id] = ForcedTemperPhase.HEATING
         now_on = load_id in self.relays_on
         if now_on and not was_on:
             return [Command(load_id, Action.TURN_ON)]
@@ -631,6 +663,9 @@ class Engine:
             self._forced_temper[load_id] = ForcedTemperPhase.FRESH
         else:
             self._forced_temper.pop(load_id, None)
+        self._forced_heat_since.pop(load_id, None)
+        self._below_since.pop(load_id, None)
+        self._past_grace.discard(load_id)
         # A manual mode overrides the automatic bookkeeping of the load.
         self._discharged.discard(load_id)
         self._no_reading.discard(load_id)
@@ -799,6 +834,27 @@ class Engine:
                 self._below_since.pop(load_id, None)
         return commands
 
+    def _stopped_drawing(
+        self, now: datetime, load: LoadConfig, reading: LoadReading
+    ) -> bool:
+        """1/10 rule for a heating Forced + Templar load: its own knob cut
+        before the top of the range. After the grace period, below 1/10 of
+        P_nom for cutoff_hold. Without a meter or a power reading: never.
+        """
+        load_id = load.load_id
+        since = self._forced_heat_since.get(load_id)
+        if since is None or not load.has_power_meter or reading.power_w is None:
+            self._below_since.pop(load_id, None)
+            return False
+        if now - since < self._config.cutoff_grace:
+            return False
+        self._past_grace.add(load_id)
+        if reading.power_w >= load.cutoff_ratio * load.nominal_power_w:
+            self._below_since.pop(load_id, None)
+            return False
+        below_since = self._below_since.setdefault(load_id, now)
+        return now - below_since >= self._config.cutoff_hold
+
     def _check_forced_temper(
         self, now: datetime, load: LoadConfig, reading: LoadReading | None
     ) -> Command | None:
@@ -817,6 +873,9 @@ class Engine:
                 self._no_reading.add(load_id)
                 # Back with a valid probe: decide again from the top.
                 self._forced_temper[load_id] = ForcedTemperPhase.FRESH
+                self._forced_heat_since.pop(load_id, None)
+                self._below_since.pop(load_id, None)
+                self._past_grace.discard(load_id)
                 if was_on:
                     return Command(load_id, Action.TURN_OFF)
             return None
@@ -832,12 +891,20 @@ class Engine:
                 if temp < load.temper_target_c
                 else ForcedTemperPhase.RESTING
             )
-        elif phase is ForcedTemperPhase.HEATING and temp >= load.temper_target_c:
+        elif phase is ForcedTemperPhase.HEATING and (
+            temp >= load.temper_target_c or self._stopped_drawing(now, load, reading)
+        ):
             phase = ForcedTemperPhase.RESTING
         elif phase is ForcedTemperPhase.RESTING and temp < load.temper_restart_c:
             phase = ForcedTemperPhase.HEATING
         self._forced_temper[load_id] = phase
         now_on = phase is ForcedTemperPhase.HEATING
+        if now_on:
+            self._forced_heat_since.setdefault(load_id, now)
+        else:
+            self._forced_heat_since.pop(load_id, None)
+            self._below_since.pop(load_id, None)
+            self._past_grace.discard(load_id)
         if now_on and not was_on:
             return Command(load_id, Action.TURN_ON)
         if was_on and not now_on:

@@ -123,6 +123,9 @@ def test_forced_temper_survives_the_cycle_reset_but_plain_forced_does_not():
     assert engine.set_mode("radiator_2", Mode.FORCED) == [on("radiator_2")]
     evening = datetime(2026, 12, 12, 22, 0)
     assert engine.evaluate(evening, 0, temps(40)) == [on("radiator_t")]
+    # The 1/10 grace period of the heating one ends first.
+    assert engine.next_check_at() == evening + m(1)
+    assert engine.evaluate(evening + m(1), 0, temps(41)) == []
     reset = datetime(2026, 12, 13, 6, 0)
     assert engine.next_check_at() == reset  # plain Forced still has to reset
     assert engine.evaluate(reset, 0, temps(50)) == [off("radiator_2")]
@@ -160,9 +163,16 @@ def test_set_purpose_to_temper_on_a_forced_charge_load():
     charge = LoadConfig("radiator_t", 1600, priority=1, has_power_meter=True)
     engine = Engine(GlobalConfig(base_load_w=900), [charge, RAD2])
     assert engine.set_mode("radiator_t", Mode.FORCED) == [on("radiator_t")]
-    # Templar 60-90: switched off until the next evaluation decides.
-    assert engine.set_purpose("radiator_t", Purpose.TEMPER, 90, 60) == [off("radiator_t")]
-    assert engine.evaluate(T0, 0, temps(70)) == [on("radiator_t")]  # below the top
+    # Templar 60-90: no OFF then ON, it heats on towards the new top.
+    assert engine.set_purpose("radiator_t", Purpose.TEMPER, 90, 60) == []
+    assert engine.evaluate(T0, 0, temps(70)) == []  # below the top: still ON
+    assert engine.relays_on == {"radiator_t"}
+    # A narrower range already reached: the Forced + Templar rule rests it.
+    assert engine.set_purpose("radiator_t", Purpose.TEMPER, 60, 30) == []
+    assert engine.evaluate(T0, 0, temps(70)) == [off("radiator_t")]
+    # Resting, a range above the probe: it decides again and heats.
+    assert engine.set_purpose("radiator_t", Purpose.TEMPER, 90, 60) == []
+    assert engine.evaluate(T0, 0, temps(70)) == [on("radiator_t")]
     # Back to Charge: plain Forced, ON.
     assert engine.set_purpose("radiator_t", Purpose.CHARGE) == []
     assert engine.forced_temper_phase("radiator_t") is None
@@ -201,3 +211,47 @@ def test_automatic_temper_ignores_the_bottom_and_stops_at_the_top():
 def test_invalid_temper_range_is_rejected(kwargs):
     with pytest.raises(ValueError):
         LoadConfig("x", 1000, priority=1, **kwargs)
+
+
+def test_forced_temper_rests_when_its_own_knob_cuts_before_the_top():
+    """Knob at 80 °C in Templar 60-90: it stops drawing at 80, so it rests
+    until the probe is below 60, then heats again."""
+    engine, commands = forced(70)
+    assert commands == [on("radiator_t")]
+    # Within the 1-minute grace a low reading does not count.
+    assert engine.evaluate(T0 + m(0.5), 0, temps(70, power=0)) == []
+    assert engine.evaluate(T0 + m(1), 0, temps(80, power=0)) == []
+    assert engine.evaluate(T0 + m(1.5), 0, temps(80, power=0)) == []
+    assert engine.evaluate(T0 + m(2), 0, temps(80, power=0)) == [off("radiator_t")]
+    assert engine.forced_temper_phase("radiator_t") is ForcedTemperPhase.RESTING
+    assert engine.load_state("radiator_t") is LoadState.DISCHARGED
+    assert engine.mode("radiator_t") is Mode.FORCED
+    assert engine.evaluate(T0 + m(60), 0, temps(61, power=0)) == []
+    assert engine.evaluate(T0 + m(90), 0, temps(59, power=0)) == [on("radiator_t")]
+    # Heating again with a fresh grace period: drawing, so it stays ON.
+    assert engine.evaluate(T0 + m(95), 0, temps(62)) == []
+    assert engine.relays_on == {"radiator_t"}
+
+
+def test_forced_temper_drawing_again_resets_the_minute():
+    engine, _ = forced(70)
+    engine.evaluate(T0 + m(1), 0, temps(75, power=0))
+    assert engine.evaluate(T0 + m(1.5), 0, temps(75, power=1500)) == []  # knob on again
+    assert engine.evaluate(T0 + m(2), 0, temps(75, power=0)) == []
+    assert engine.relays_on == {"radiator_t"}
+    assert engine.next_check_at() == T0 + m(3)
+
+
+def test_restored_forced_temper_goes_on_heating_if_it_was():
+    engine = Engine(GlobalConfig(base_load_w=900), [RAD_T, RAD2])
+    engine.restore_modes({"radiator_t": Mode.FORCED}, {"radiator_t": ForcedTemperPhase.HEATING})
+    assert engine.relays_on == {"radiator_t"}  # switched on at start by the caller
+    assert engine.evaluate(T0, 0, temps(79)) == []  # below 90: heats on
+    assert engine.forced_temper_phases == {"radiator_t": ForcedTemperPhase.HEATING}
+
+
+def test_restored_forced_temper_goes_on_resting_if_it_was():
+    engine = Engine(GlobalConfig(base_load_w=900), [RAD_T, RAD2])
+    engine.restore_modes({"radiator_t": Mode.FORCED}, {"radiator_t": ForcedTemperPhase.RESTING})
+    assert engine.evaluate(T0, 0, temps(79)) == []
+    assert engine.evaluate(T0 + m(1), 0, temps(59)) == [on("radiator_t")]
