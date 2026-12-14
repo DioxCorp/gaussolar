@@ -66,12 +66,46 @@ def test_forced_ignores_unavailable_production_and_readings():
     assert e.load_state("radiator_1") is LoadState.FORCED
 
 
-def test_forced_ignores_its_own_thermostat_cut():
+def test_forced_charge_is_full_when_its_own_thermostat_cuts():
+    """Decided 2026-12-14 (option B): a Forced water heater that stops
+    drawing is full. Relay OFF, back to Automatic in DISCHARGED until the
+    cycle reset, so it does not heat again overnight."""
+    e = engine(METERED, RAD2)
+    assert e.set_mode("radiator_1", Mode.FORCED) == [Command("radiator_1", Action.TURN_ON)]
+    drawing = {"radiator_1": LoadReading(power_w=1500)}
+    cut = {"radiator_1": LoadReading(power_w=5)}
+    assert e.evaluate(T0, 0, drawing) == []
+    assert e.evaluate(T0 + m(0.5), 0, cut) == []  # 1-minute grace
+    assert e.evaluate(T0 + m(1), 0, cut) == []  # below 1/10 from now
+    assert e.evaluate(T0 + m(1.5), 0, drawing) == []  # drawing again: starts over
+    assert e.evaluate(T0 + m(2), 0, cut) == []
+    assert e.next_check_at() == T0 + m(3)
+    assert e.evaluate(T0 + m(3), 0, cut) == [Command("radiator_1", Action.TURN_OFF)]
+    assert e.mode("radiator_1") is Mode.AUTO
+    assert e.load_state("radiator_1") is LoadState.DISCHARGED
+    assert e.relays_on == frozenset()
+    # Plenty of sun later the same day: it stays done.
+    assert e.evaluate(T0 + m(30), 100_000, cut) == []
+    assert e.load_state("radiator_1") is LoadState.DISCHARGED
+
+
+def test_forced_without_a_power_reading_stays_on():
     e = engine(METERED, RAD2)
     e.set_mode("radiator_1", Mode.FORCED)
-    cut = {"radiator_1": LoadReading(power_w=5)}
     for step in range(0, 30):
-        assert e.evaluate(T0 + m(step), 0, cut) == []
+        assert e.evaluate(T0 + m(step), 0, {"radiator_1": LoadReading(power_w=None)}) == []
+    assert e.load_state("radiator_1") is LoadState.FORCED
+
+
+def test_forced_can_be_forced_again_after_it_finished():
+    e = engine(METERED, RAD2)
+    e.set_mode("radiator_1", Mode.FORCED)
+    cut = {"radiator_1": LoadReading(power_w=0)}
+    for step in range(0, 4):
+        e.evaluate(T0 + m(step), 0, cut)
+    assert e.load_state("radiator_1") is LoadState.DISCHARGED
+    assert e.set_mode("radiator_1", Mode.FORCED) == [Command("radiator_1", Action.TURN_ON)]
+    assert e.evaluate(T0 + m(4), 0, cut) == []  # a fresh grace minute
     assert e.load_state("radiator_1") is LoadState.FORCED
 
 
