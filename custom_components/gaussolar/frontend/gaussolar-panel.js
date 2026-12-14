@@ -223,8 +223,8 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .history .label { font-size: 16px; font-weight: 500; }
 .history .text { font-size: 13px; color: var(--gs-muted); margin-top: 4px; }
 .history select { height: 40px; border-radius: 8px; padding: 0 10px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 14px; }
-.timeline { display: flex; flex-direction: column; gap: 3px; }
-.track { position: relative; height: 18px; border-radius: 4px; overflow: hidden; background: var(--secondary-background-color, #2e2e2e); }
+.timeline { display: flex; flex-direction: column; gap: 5px; }
+.track { position: relative; height: 10px; border-radius: 3px; overflow: hidden; background: var(--secondary-background-color, #2e2e2e); }
 .span { position: absolute; top: 0; bottom: 0; }
 .span.no_data { background: repeating-linear-gradient(45deg, transparent 0 4px, rgba(127, 127, 127, 0.18) 4px 8px); }
 .axis { position: relative; height: 18px; font-size: 12px; color: var(--gs-muted); }
