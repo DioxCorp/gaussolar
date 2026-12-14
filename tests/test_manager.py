@@ -166,6 +166,7 @@ async def test_relay_switched_on_by_hand_becomes_forced(hass, freezer, relays):
     rad2 = manager.consumers[1].id
     # Someone presses the relay's own button (or uses its app).
     hass.states.async_set("switch.rad2", "on")
+    hass.states.async_set("sensor.rad2_power", "1600", W)  # and it draws
     await advance(hass, freezer, 5)
     assert state(hass, "switch.rad2") == "on"
     assert manager.mode_of(rad2) is Mode.FORCED

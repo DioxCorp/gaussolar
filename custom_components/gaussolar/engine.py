@@ -791,6 +791,11 @@ class Engine:
                 if command is not None:
                     commands.append(command)
                 continue
+            if self._modes.get(load_id) is Mode.FORCED:
+                command = self._check_forced_charge(now, load, readings.get(load_id))
+                if command is not None:
+                    commands.append(command)
+                continue
             if load_id in self._discharged or load_id in self._modes:
                 continue
             reading = readings.get(load_id)
@@ -833,6 +838,22 @@ class Engine:
             else:
                 self._below_since.pop(load_id, None)
         return commands
+
+    def _check_forced_charge(
+        self, now: datetime, load: LoadConfig, reading: LoadReading | None
+    ) -> Command | None:
+        """Forced in Charge (a water heater, a storage heater): once its own
+        thermostat cuts (1/10 rule) it is full. The relay goes OFF and the
+        load goes back to Automatic in DISCHARGED until the cycle reset, so
+        it does not heat again overnight from the battery or the grid.
+        """
+        load_id = load.load_id
+        self._forced_heat_since.setdefault(load_id, now)
+        if reading is None or not self._stopped_drawing(now, load, reading):
+            return None
+        self._set_mode_quietly(load_id, Mode.AUTO)
+        self._discharged.add(load_id)
+        return Command(load_id, Action.TURN_OFF)
 
     def _stopped_drawing(
         self, now: datetime, load: LoadConfig, reading: LoadReading
