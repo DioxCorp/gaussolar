@@ -290,6 +290,17 @@ function degrees(value) {
   return value == null ? null : value.toFixed(1).replace(".", ",") + " °C";
 }
 
+// The snapshot without the readings that change every few seconds: while
+// this stays the same, only those numbers are written into the page (no
+// redraw, so nothing flickers: the toolbar badge, the row under the mouse).
+const LIVE_KEYS = ["production_w", "committed_power_w", "battery_pct"];
+const LIVE_CONSUMER_KEYS = ["power_w", "room_temp_c", "internal_temp_c", "relay_on", "wanted_on"];
+function shapeOf(data) {
+  if (!data) return null;
+  const strip = (obj, keys) => Object.fromEntries(Object.entries(obj).filter(([k]) => !keys.includes(k)));
+  return JSON.stringify({ ...strip(data, LIVE_KEYS), consumers: data.consumers.map((c) => strip(c, LIVE_CONSUMER_KEYS)) });
+}
+
 class GausSolarPanel extends HTMLElement {
   constructor() {
     super();
@@ -299,6 +310,7 @@ class GausSolarPanel extends HTMLElement {
     this._error = null;
     this._notLoaded = false;
     this._dragId = null;
+    this._shape = null; // shapeOf() of the snapshot last drawn in full
   }
 
   set hass(hass) {
@@ -344,6 +356,7 @@ class GausSolarPanel extends HTMLElement {
         // Never redraw in the middle of a drag or while a select is open:
         // it would cancel it.
         if (this._dragId || this._picking) this._pending = true;
+        else if (this._shape !== null && shapeOf(data) === this._shape) this._patch();
         else this._render();
       },
       { type: "gaussolar/subscribe" }
@@ -394,17 +407,22 @@ class GausSolarPanel extends HTMLElement {
   _render() {
     const t = this._t;
     const root = this.shadowRoot;
-    root.textContent = "";
-    root.append(el("style", {}, STYLE));
-
-    this._menu = document.createElement("ha-menu-button");
-    this._menu.hass = this._hass;
-    this._menu.narrow = this._narrow;
-    this._logo = el("img", { class: "logo", src: logoUrl(this._hass), alt: "" });
-    root.append(el("div", { class: "toolbar" }, this._menu, this._logo, el("span", { class: "name" }, "GausSolar")));
-
-    const main = el("main");
-    root.append(main);
+    if (!this._main) {
+      // Built once: the toolbar keeps Home Assistant's menu button (and its
+      // notifications badge) alive instead of creating it again.
+      root.textContent = "";
+      root.append(el("style", {}, STYLE));
+      this._menu = document.createElement("ha-menu-button");
+      this._menu.hass = this._hass;
+      this._menu.narrow = this._narrow;
+      this._logo = el("img", { class: "logo", src: logoUrl(this._hass), alt: "" });
+      root.append(el("div", { class: "toolbar" }, this._menu, this._logo, el("span", { class: "name" }, "GausSolar")));
+      this._main = el("main");
+      root.append(this._main);
+    }
+    const main = this._main;
+    main.textContent = "";
+    this._shape = this._notLoaded ? null : shapeOf(this._data);
     if (this._notLoaded || !this._data) {
       main.append(el("div", { class: "message" }, this._notLoaded ? t.notLoaded : ""));
       return;
@@ -445,20 +463,16 @@ class GausSolarPanel extends HTMLElement {
     );
     if (this._error) main.append(el("div", { class: "error", role: "alert" }, this._error));
 
-    let battery = t.noBattery;
-    if (data.has_battery) {
-      battery = data.battery_pct == null ? "—" : Math.round(data.battery_pct) + " %";
-      if (data.battery_low) battery += " · " + t.low;
-    }
-    const stat = (label, value) => el("div", { class: "card stat" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value));
+    const values = this._statValues(data, t);
+    const stat = (key, label) => el("div", { class: "card stat" }, el("div", { class: "label" }, label), el("div", { class: "value", "data-stat": key }, values[key]));
     main.append(
       el(
         "div",
         { class: "stats" },
-        stat(t.production, watts(data.production_w)),
-        stat(t.committed, watts(data.committed_power_w)),
-        stat(t.battery, battery),
-        stat(t.atOnce, data.battery_low ? String(data.low_battery_max_loads) : t.noLimit)
+        stat("production", t.production),
+        stat("committed", t.committed),
+        stat("battery", t.battery),
+        stat("atOnce", t.atOnce)
       )
     );
 
@@ -505,7 +519,18 @@ class GausSolarPanel extends HTMLElement {
       this._historyError = err && err.message ? err.message : String(err);
     }
     this._historyAt = Date.now();
-    if (!this._dragId && !this._picking) this._render();
+    if (!this._dragId && !this._picking) this._redrawHistory();
+  }
+
+  _redrawHistory() {
+    // Only the history card: the rest of the page is left alone.
+    const old = this.shadowRoot.querySelector("section.history");
+    if (!old || !this._data) {
+      this._render();
+      return;
+    }
+    const byId = new Set(this._data.consumers.map((c) => c.id));
+    old.replaceWith(this._historyCard(this._t, this._ids.filter((id) => byId.has(id))));
   }
 
   _historyCard(t, ids) {
@@ -518,7 +543,7 @@ class GausSolarPanel extends HTMLElement {
     }
     if (!this._historyTimer) {
       this._historyTimer = setInterval(() => {
-        if (this.isConnected && (!this._historyDay || this._historyDay === "last24") && !this._dragId && !this._picking) this._render();
+        if (this.isConnected && (!this._historyDay || this._historyDay === "last24") && !this._dragId && !this._picking) this._redrawHistory();
       }, 120000);
     }
     const lang = (this._hass && this._hass.language) || "en";
@@ -738,7 +763,41 @@ class GausSolarPanel extends HTMLElement {
     first.focus();
   }
 
-  _row(c, index, count, t) {
+  _statValues(data, t) {
+    let battery = t.noBattery;
+    if (data.has_battery) {
+      battery = data.battery_pct == null ? "—" : Math.round(data.battery_pct) + " %";
+      if (data.battery_low) battery += " · " + t.low;
+    }
+    return {
+      production: watts(data.production_w),
+      committed: watts(data.committed_power_w),
+      battery,
+      atOnce: data.battery_low ? String(data.low_battery_max_loads) : t.noLimit,
+    };
+  }
+
+  _patch() {
+    // Same shape as drawn: write the new readings in place.
+    const t = this._t;
+    const root = this.shadowRoot;
+    const values = this._statValues(this._data, t);
+    for (const node of root.querySelectorAll("[data-stat]")) {
+      if (node.textContent !== values[node.dataset.stat]) node.textContent = values[node.dataset.stat];
+    }
+    for (const c of this._data.consumers) {
+      const detail = root.querySelector('[data-detail="' + CSS.escape(c.id) + '"]');
+      const text = this._detail(c, t);
+      if (detail && detail.textContent !== text) {
+        detail.textContent = text;
+        detail.title = text;
+      }
+      const power = root.querySelector('[data-power="' + CSS.escape(c.id) + '"]');
+      if (power && power.textContent !== watts(c.power_w)) power.textContent = watts(c.power_w);
+    }
+  }
+
+  _detail(c, t) {
     // Only what the name, the chip and the select do not already say: the
     // temperatures of a storage heater, the type of anything else.
     const parts = c.kind === "storage_heater" ? [] : [t[c.kind] || c.kind];
@@ -751,7 +810,11 @@ class GausSolarPanel extends HTMLElement {
       parts.push(c.relay_on ? t.relayOn : t.relayOff);
       if (c.wanted_on !== c.relay_on) parts.push(c.wanted_on ? t.wouldOn : t.wouldOff);
     }
+    return parts.join(" · ");
+  }
 
+  _row(c, index, count, t) {
+    const detail = this._detail(c, t);
     const handle = el("button", {
       type: "button",
       class: "handle",
@@ -764,8 +827,8 @@ class GausSolarPanel extends HTMLElement {
       { class: "card", "data-id": c.id },
       handle,
       el("div", { class: "pos" }, String(index + 1)),
-      el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail", title: parts.join(" · ") }, parts.join(" · "))),
-      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : null, this._stateButton(c, t, () => row), el("div", { class: "power" }, watts(c.power_w)))
+      el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail", title: detail, "data-detail": c.id }, detail)),
+      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : null, this._stateButton(c, t, () => row), el("div", { class: "power", "data-power": c.id }, watts(c.power_w)))
     );
     handle.addEventListener("keydown", (ev) => {
       if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
