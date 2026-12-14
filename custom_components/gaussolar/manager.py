@@ -77,6 +77,7 @@ from .engine import (
     Action,
     Command,
     Engine,
+    ForcedTemperPhase,
     GlobalConfig,
     LoadConfig,
     LoadReading,
@@ -222,6 +223,7 @@ class GausSolarManager:
         self._saved_running: list[dict[str, str]] = []
         self._saved_at: datetime | None = None
         self._saved_modes: dict[str, Mode] = {}
+        self._saved_phases: dict[str, ForcedTemperPhase] = {}
         # Thermostat setpoint (informative) per storage heater, set by the user.
         self.targets: dict[str, float] = {}
         self._last_enforced: dict[str, datetime] = {}
@@ -389,21 +391,32 @@ class GausSolarManager:
             }
         else:
             self.engine.restore_discharged(saved.get("discharged", []))
+        phases = {}
+        for load_id, value in saved.get("forced_phases", {}).items():
+            try:
+                phases[load_id] = ForcedTemperPhase(value)
+            except ValueError:
+                continue
         if self.automatic:  # Stopped means every mode is Auto.
-            self.engine.restore_modes(modes)
+            self.engine.restore_modes(modes, phases)
         self._saved_discharged = self.engine.discharged_load_ids
         self._saved_modes = self.engine.modes
+        self._saved_phases = self.engine.forced_temper_phases
 
     async def _save(self) -> None:
         discharged = self.engine.discharged_load_ids
         modes = self.engine.modes
         next_reset = self.engine.next_reset
+        phases = self.engine.forced_temper_phases
         self._saved_discharged = discharged
         self._saved_modes = modes
+        self._saved_phases = phases
         await self._store.async_save(
             {
                 "discharged": sorted(discharged),
                 "modes": {k: v.value for k, v in sorted(modes.items())},
+                # Forced + Templar: heating or resting, to go on after a restart.
+                "forced_phases": {k: v.value for k, v in sorted(phases.items())},
                 # Discharged loads and manual modes last until this reset.
                 "discharged_until": (
                     _aware(next_reset).isoformat() if next_reset else None
@@ -518,6 +531,7 @@ class GausSolarManager:
         if (
             self.engine.discharged_load_ids != self._saved_discharged
             or self.engine.modes != self._saved_modes
+            or self.engine.forced_temper_phases != self._saved_phases
         ):
             self.hass.async_create_task(self._save())
         self._notify()
