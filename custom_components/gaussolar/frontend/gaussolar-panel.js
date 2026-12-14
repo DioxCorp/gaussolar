@@ -51,6 +51,9 @@ const TEXT = {
     charge: "Carga",
     temper: "Templar",
     purposeError: "No se pudo cambiar la finalidad",
+    modes: { auto: "Automático", forced: "Forzado", off: "Apagado" },
+    changeMode: "Cambiar el modo de",
+    modeError: "No se pudo cambiar el modo",
     states: {
       charging: "Cargando",
       tempering: "Templando",
@@ -109,6 +112,9 @@ const TEXT = {
     charge: "Charge",
     temper: "Temper",
     purposeError: "Could not change the purpose",
+    modes: { auto: "Automatic", forced: "Forced", off: "Off" },
+    changeMode: "Change the mode of",
+    modeError: "Could not change the mode",
     states: {
       charging: "Charging",
       tempering: "Tempering",
@@ -174,7 +180,7 @@ button { font-family: inherit; }
 .stat .label { font-size: 12px; color: var(--gs-muted); }
 .stat .value { font-size: 22px; margin-top: 4px; }
 ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-li { padding: 10px 12px 10px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; transition: background 0.15s; }
+li { position: relative; padding: 10px 12px 10px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; transition: background 0.15s; }
 li:hover { background: var(--secondary-background-color, #242424); }
 li.dragging { opacity: 0.4; }
 li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
@@ -187,6 +193,14 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .who .detail { font-size: 13px; color: var(--gs-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 select.purpose { flex: none; width: 170px; max-width: 100%; height: 32px; border-radius: 8px; padding: 0 8px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 13px; }
 .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+button.chipbtn { border: none; background: transparent; padding: 0; cursor: pointer; border-radius: 14px; flex: none; }
+button.chipbtn:focus-visible { outline: 2px solid var(--gs-primary); outline-offset: 2px; }
+.chip .caret { margin-left: 4px; font-size: 10px; opacity: 0.8; }
+.modemenu { position: absolute; z-index: 5; min-width: 150px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--gs-card); border: 1px solid var(--gs-border); border-radius: 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
+.modemenu button { height: 40px; border: none; background: transparent; color: var(--primary-text-color, #e1e1e1); text-align: left; padding: 0 12px; border-radius: 8px; font-size: 14px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.modemenu button:hover, .modemenu button:focus-visible { background: rgba(127, 127, 127, 0.16); outline: none; }
+.modemenu button[aria-checked="true"] { font-weight: 700; color: var(--gs-primary); }
+.modemenu .tick { width: 14px; }
 li .chip { width: 104px; justify-content: center; padding: 0 8px; flex: none; } /* one aligned column */
 .power { font-size: 14px; font-weight: 500; width: 72px; text-align: right; }
 .meta { display: contents; }
@@ -195,10 +209,11 @@ li .chip { width: 104px; justify-content: center; padding: 0 8px; flex: none; } 
   .handle { grid-column: 1; grid-row: 1 / span 2; }
   .pos { grid-column: 2; grid-row: 1 / span 2; width: 32px; height: 32px; }
   .who { grid-column: 3; grid-row: 1; }
-  .meta { display: flex; align-items: center; gap: 10px; grid-column: 3 / span 2; grid-row: 2; }
-  .power { width: auto; text-align: left; }
+  .meta { display: flex; align-items: center; gap: 8px; grid-column: 3 / span 2; grid-row: 2; }
+  .power { width: auto; text-align: left; white-space: nowrap; }
+  li .chip { width: auto; padding: 0 10px; }
   .who { grid-column: 3 / span 2; }
-  select.purpose { order: 3; flex: 1 1 120px; min-width: 0; width: auto; }
+  select.purpose { order: 3; flex: 1 1 120px; min-width: 0; width: auto; padding: 0 2px 0 6px; }
   .who .detail { white-space: normal; }
   .icon { width: 40px; height: 40px; }
 }
@@ -629,7 +644,9 @@ class GausSolarPanel extends HTMLElement {
     const select = el("select", { class: "purpose", "aria-label": t.purpose + " " + c.name });
     select.append(el("option", { value: "" }, t.charge));
     for (const range of (this._data && this._data.temper_ranges) || []) {
-      select.append(el("option", { value: range }, t.temper + " " + range.replace("-", "–") + " °C"));
+      // On a phone without "°C", so it fits next to the chip.
+      const unit = window.matchMedia("(max-width: 640px)").matches ? "" : " °C";
+      select.append(el("option", { value: range }, t.temper + " " + range.replace("-", "–") + unit));
     }
     select.value = c.temper_range || "";
     const done = () => {
@@ -659,6 +676,68 @@ class GausSolarPanel extends HTMLElement {
     return select;
   }
 
+  _stateButton(c, t, getRow) {
+    // The state chip; in Automatic it also opens the mode menu (Automatic,
+    // Forced, Off), the same as the thermostat or the mode selector.
+    const badge = chip(c.state, t);
+    if (!this._data || !this._data.automatic) return badge;
+    badge.append(el("span", { class: "caret", "aria-hidden": "true" }, "▾"));
+    const button = el("button", { type: "button", class: "chipbtn", "aria-haspopup": "menu", "aria-label": t.changeMode + " " + c.name }, badge);
+    button.addEventListener("click", () => this._openModeMenu(c, t, button, getRow()));
+    return button;
+  }
+
+  _openModeMenu(c, t, button, row) {
+    if (this._closeMenu) this._closeMenu();
+    this._picking = true; // no redraw while the menu is open
+    const menu = el("div", { class: "modemenu", role: "menu" });
+    const close = () => {
+      menu.remove();
+      this.shadowRoot.removeEventListener("pointerdown", outside, true);
+      this.shadowRoot.removeEventListener("keydown", escape, true);
+      this._closeMenu = null;
+      this._picking = false;
+      if (this._pending) {
+        this._pending = false;
+        this._render();
+      }
+    };
+    const outside = (ev) => { if (!menu.contains(ev.composedPath()[0])) close(); };
+    const escape = (ev) => { if (ev.key === "Escape") { close(); button.focus(); } };
+    for (const mode of ["auto", "forced", "off"]) {
+      const current = c.mode === mode;
+      menu.append(
+        el(
+          "button",
+          { type: "button", role: "menuitemradio", "aria-checked": String(current), onclick: async () => {
+            close();
+            if (current) return;
+            try {
+              await this._hass.connection.sendMessagePromise({ type: "gaussolar/set_mode", consumer_id: c.id, mode });
+              this._error = null;
+            } catch (err) {
+              this._error = t.modeError + (err && err.message ? ": " + err.message : "");
+              this._render();
+            }
+          } },
+          el("span", { class: "tick" }, current ? "✓" : ""),
+          t.modes[mode]
+        )
+      );
+    }
+    row.append(menu);
+    // Under the chip, its right edge on the chip's right edge.
+    const r = row.getBoundingClientRect();
+    const b = button.getBoundingClientRect();
+    menu.style.top = Math.round(b.bottom - r.top + 4) + "px";
+    menu.style.right = Math.max(4, Math.round(r.right - b.right)) + "px";
+    this._closeMenu = close;
+    this.shadowRoot.addEventListener("pointerdown", outside, true);
+    this.shadowRoot.addEventListener("keydown", escape, true);
+    const first = menu.querySelector('[aria-checked="true"]') || menu.querySelector("button");
+    first.focus();
+  }
+
   _row(c, index, count, t) {
     // Only what the name, the chip and the select do not already say: the
     // temperatures of a storage heater, the type of anything else.
@@ -686,7 +765,7 @@ class GausSolarPanel extends HTMLElement {
       handle,
       el("div", { class: "pos" }, String(index + 1)),
       el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail", title: parts.join(" · ") }, parts.join(" · "))),
-      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : null, chip(c.state, t), el("div", { class: "power" }, watts(c.power_w)))
+      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : null, this._stateButton(c, t, () => row), el("div", { class: "power" }, watts(c.power_w)))
     );
     handle.addEventListener("keydown", (ev) => {
       if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {

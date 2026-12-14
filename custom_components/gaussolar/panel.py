@@ -3,7 +3,8 @@
 The panel is a plain web component served from ``frontend/`` (no build step,
 no third-party cards). It subscribes to ``gaussolar/subscribe`` for a live
 snapshot, saves the priority order with ``gaussolar/reorder`` and Charge or
-a Templar range per storage heater with ``gaussolar/set_purpose``.
+a Templar range per storage heater with ``gaussolar/set_purpose`` and the
+manual mode of any consumer with ``gaussolar/set_mode``.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN, TEMPER_RANGES
+from .engine import Mode
 from .manager import SIGNAL_UPDATE, GausSolarManager
 from .state_history import async_history
 
@@ -37,6 +39,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_subscribe)
     websocket_api.async_register_command(hass, ws_reorder)
     websocket_api.async_register_command(hass, ws_set_purpose)
+    websocket_api.async_register_command(hass, ws_set_mode)
     websocket_api.async_register_command(hass, ws_set_automatic)
     websocket_api.async_register_command(hass, ws_log_days)
     websocket_api.async_register_command(hass, ws_log_day)
@@ -199,6 +202,34 @@ def ws_set_purpose(
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_purpose", str(err))
         return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_mode",
+        vol.Required("consumer_id"): str,
+        vol.Required("mode"): vol.In([mode.value for mode in Mode]),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_set_mode(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Automatic, Forced or Off for one consumer: the same as its thermostat
+    or mode selector. Refused while GausSolar is stopped."""
+    manager = _manager(hass)
+    if manager is None:
+        _not_loaded(connection, msg["id"])
+        return
+    if msg["consumer_id"] not in {c.id for c in manager.consumers}:
+        connection.send_error(msg["id"], "not_found", "Unknown consumer")
+        return
+    if not manager.automatic:
+        connection.send_error(msg["id"], "stopped", "GausSolar is stopped")
+        return
+    manager.set_mode(msg["consumer_id"], Mode(msg["mode"]))
     connection.send_result(msg["id"])
 
 
