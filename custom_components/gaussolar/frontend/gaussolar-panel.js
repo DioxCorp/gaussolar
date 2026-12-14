@@ -23,7 +23,7 @@ const TEXT = {
     wouldOn: "GausSolar lo encendería",
     wouldOff: "GausSolar lo apagaría",
     history: "Historial",
-    historyText: "Cuándo ha estado cada consumidor en cada estado, en el orden de prioridad. Pasa el ratón por una barra para ver las horas.",
+    historyText: "Una barra por consumidor, en el mismo orden que la lista de prioridades. Pasa el ratón por una barra para ver el nombre, el estado y las horas.",
     today: "Hoy",
     last24: "Últimas 24 h",
     noData: "Sin datos",
@@ -84,7 +84,7 @@ const TEXT = {
     wouldOn: "GausSolar would switch it on",
     wouldOff: "GausSolar would switch it off",
     history: "History",
-    historyText: "When each consumer was in each state, in priority order. Hover over a bar to see the times.",
+    historyText: "One bar per consumer, in the same order as the priority list. Hover over a bar to see its name, state and times.",
     today: "Today",
     last24: "Last 24 h",
     noData: "No data",
@@ -130,7 +130,7 @@ const TEXT = {
 const STATE_COLORS = {
   charging: "#4caf50",
   tempering: "#26c6da",
-  waiting: "#ffc107",
+  waiting: "#7f7f7f", // grey: nothing happening, barely above the empty track
   discharged: "#42a5f5",
   forced: "#ff9800",
   off: "#9e9e9e",
@@ -223,10 +223,8 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .history .label { font-size: 16px; font-weight: 500; }
 .history .text { font-size: 13px; color: var(--gs-muted); margin-top: 4px; }
 .history select { height: 40px; border-radius: 8px; padding: 0 10px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 14px; }
-.timeline { display: flex; flex-direction: column; gap: 8px; }
-.timeline .row { display: flex; flex-direction: column; gap: 3px; }
-.timeline .tl-name { font-size: 12px; color: var(--gs-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.track { position: relative; height: 18px; border-radius: 4px; overflow: hidden; background: var(--secondary-background-color, #2e2e2e); }
+.timeline { display: flex; flex-direction: column; gap: 5px; }
+.track { position: relative; height: 10px; border-radius: 3px; overflow: hidden; background: var(--secondary-background-color, #2e2e2e); }
 .span { position: absolute; top: 0; bottom: 0; }
 .span.no_data { background: repeating-linear-gradient(45deg, transparent 0 4px, rgba(127, 127, 127, 0.18) 4px 8px); }
 .axis { position: relative; height: 18px; font-size: 12px; color: var(--gs-muted); }
@@ -543,13 +541,17 @@ class GausSolarPanel extends HTMLElement {
       const track = el("div", { class: "track" });
       for (const span of consumer.spans) {
         const name = span.state === "no_data" ? t.noData : t.states[span.state] || span.state;
-        const bar = el("div", { class: "span " + span.state, title: name + " · " + time(span.start) + " – " + time(span.end) });
+        const bar = el("div", { class: "span " + span.state, title: consumer.name + " · " + name + " · " + time(span.start) + " – " + time(span.end) });
         bar.style.left = pct(span.start);
         bar.style.width = (((span.end - span.start) / total) * 100).toFixed(3) + "%";
-        if (STATE_COLORS[span.state]) bar.style.background = STATE_COLORS[span.state];
+        if (STATE_COLORS[span.state]) {
+          // Waiting is see-through, so it stays just above the empty track in any theme.
+          bar.style.background = STATE_COLORS[span.state] + (span.state === "waiting" ? "73" : "");
+        }
         track.append(bar);
       }
-      grid.append(el("div", { class: "row" }, el("div", { class: "tl-name", title: consumer.name }, consumer.name), track));
+      // No names: the bars follow the priority list above, in the same order.
+      grid.append(track);
     }
     // Time axis: a mark every 2 hours (4 on a phone).
     const axis = el("div", { class: "axis" });
