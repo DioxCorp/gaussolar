@@ -208,7 +208,9 @@ class GausSolarManager:
         self.automatic = DEFAULT_AUTOMATIC
         self.log = DataLog(hass)
         # Last order GausSolar gave each relay: (state, when).
-        self._ordered: dict[str, tuple[str, datetime]] = {}
+        # Last time GausSolar ordered each state, per consumer: a quick
+        # OFF then ON sends both, and the relay reports both a moment later.
+        self._ordered: dict[str, dict[str, datetime]] = {}
         # Relays being measured from the consumer form: left alone.
         self._held: set[str] = set()
         self.production_w: float | None = None
@@ -444,8 +446,8 @@ class GausSolarManager:
         if new.state == old.state:
             return
         now = dt_util.now()
-        order = self._ordered.get(consumer.id)
-        if order and order[0] == new.state and now - order[1] < OWN_ORDER_WINDOW:
+        ordered_at = self._ordered.get(consumer.id, {}).get(new.state)
+        if ordered_at is not None and now - ordered_at < OWN_ORDER_WINDOW:
             return
         _LOGGER.info(
             "%s: relay %s switched %s from outside GausSolar", consumer.name, consumer.switch, new.state
@@ -581,7 +583,7 @@ class GausSolarManager:
 
     async def _call(self, consumer: Consumer, service: str) -> None:
         state = STATE_ON if service == SERVICE_TURN_ON else STATE_OFF
-        self._ordered[consumer.id] = (state, dt_util.now())
+        self._ordered.setdefault(consumer.id, {})[state] = dt_util.now()
         try:
             await self.hass.services.async_call(
                 "switch", service, {ATTR_ENTITY_ID: consumer.switch}, blocking=True

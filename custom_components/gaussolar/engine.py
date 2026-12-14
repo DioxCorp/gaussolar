@@ -594,8 +594,10 @@ class Engine:
         """Change Charge/Templar (and the Templar range) of one load.
 
         The load gets a fresh start: no longer DISCHARGED or NO_READING, so
-        it is checked again against its new goal. A load ON in Automatic
-        stays ON. A Forced load starts its new Forced cycle.
+        it is checked again against its new goal. Nothing is switched just
+        for the change: a load ON stays ON (Forced too, it keeps heating
+        towards its new range) and a waiting load keeps its wait. A Forced
+        load that was resting decides again against its new range.
         """
         old = self._by_id[load_id]
         new = replace(
@@ -615,6 +617,9 @@ class Engine:
         self._below_since.pop(load_id, None)
         if self._modes.get(load_id) is Mode.FORCED:
             self._set_mode_quietly(load_id, Mode.FORCED)
+            if was_on and load_id in self._forced_temper:
+                # Already heating: no OFF then ON, it heats on to the new top.
+                self._forced_temper[load_id] = ForcedTemperPhase.HEATING
         now_on = load_id in self.relays_on
         if now_on and not was_on:
             return [Command(load_id, Action.TURN_ON)]

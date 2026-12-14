@@ -160,9 +160,16 @@ def test_set_purpose_to_temper_on_a_forced_charge_load():
     charge = LoadConfig("radiator_t", 1600, priority=1, has_power_meter=True)
     engine = Engine(GlobalConfig(base_load_w=900), [charge, RAD2])
     assert engine.set_mode("radiator_t", Mode.FORCED) == [on("radiator_t")]
-    # Templar 60-90: switched off until the next evaluation decides.
-    assert engine.set_purpose("radiator_t", Purpose.TEMPER, 90, 60) == [off("radiator_t")]
-    assert engine.evaluate(T0, 0, temps(70)) == [on("radiator_t")]  # below the top
+    # Templar 60-90: no OFF then ON, it heats on towards the new top.
+    assert engine.set_purpose("radiator_t", Purpose.TEMPER, 90, 60) == []
+    assert engine.evaluate(T0, 0, temps(70)) == []  # below the top: still ON
+    assert engine.relays_on == {"radiator_t"}
+    # A narrower range already reached: the Forced + Templar rule rests it.
+    assert engine.set_purpose("radiator_t", Purpose.TEMPER, 60, 30) == []
+    assert engine.evaluate(T0, 0, temps(70)) == [off("radiator_t")]
+    # Resting, a range above the probe: it decides again and heats.
+    assert engine.set_purpose("radiator_t", Purpose.TEMPER, 90, 60) == []
+    assert engine.evaluate(T0, 0, temps(70)) == [on("radiator_t")]
     # Back to Charge: plain Forced, ON.
     assert engine.set_purpose("radiator_t", Purpose.CHARGE) == []
     assert engine.forced_temper_phase("radiator_t") is None
