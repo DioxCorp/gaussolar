@@ -47,10 +47,8 @@ const TEXT = {
     storage_heater: "Acumulador",
     room: "hab.",
     internal: "int.",
-    forced_mode: "modo Forzado",
-    off_mode: "modo Apagado",
     purpose: "Finalidad",
-    charge: "Carga (hasta que corte su termostato)",
+    charge: "Carga",
     temper: "Templar",
     purposeError: "No se pudo cambiar la finalidad",
     states: {
@@ -107,10 +105,8 @@ const TEXT = {
     storage_heater: "Storage heater",
     room: "room",
     internal: "int.",
-    forced_mode: "Forced mode",
-    off_mode: "Off mode",
     purpose: "Purpose",
-    charge: "Charge (until its thermostat cuts)",
+    charge: "Charge",
     temper: "Temper",
     purposeError: "Could not change the purpose",
     states: {
@@ -187,7 +183,7 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .who { flex: 1 1 200px; min-width: 0; }
 .who .name { font-size: 16px; font-weight: 500; }
 .who .detail { font-size: 13px; color: var(--gs-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-select.purpose { flex: none; width: 270px; max-width: 100%; height: 32px; border-radius: 8px; padding: 0 8px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 13px; }
+select.purpose { flex: none; width: 170px; max-width: 100%; height: 32px; border-radius: 8px; padding: 0 8px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 13px; }
 .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .power { font-size: 14px; font-weight: 500; width: 72px; text-align: right; }
 .meta { display: contents; }
@@ -660,14 +656,14 @@ class GausSolarPanel extends HTMLElement {
   }
 
   _row(c, index, count, t) {
-    const parts = [t[c.kind] || c.kind];
-    if (c.area) parts.push(c.area);
+    // Only what the name, the chip and the select do not already say: the
+    // temperatures of a storage heater, the type of anything else.
+    const parts = c.kind === "storage_heater" ? [] : [t[c.kind] || c.kind];
     const room = degrees(c.room_temp_c);
     const internal = degrees(c.internal_temp_c);
     if (room) parts.push(room + " " + t.room);
     if (internal) parts.push(internal + " " + t.internal);
-    if (c.mode === "forced") parts.push(t.forced_mode);
-    if (c.mode === "off") parts.push(t.off_mode);
+    if (!parts.length) parts.push(t[c.kind] || c.kind); // a heater without probes
     if (this._data && !this._data.automatic) {
       parts.push(c.relay_on ? t.relayOn : t.relayOff);
       if (c.wanted_on !== c.relay_on) parts.push(c.wanted_on ? t.wouldOn : t.wouldOff);
