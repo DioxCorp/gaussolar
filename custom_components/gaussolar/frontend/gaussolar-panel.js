@@ -187,6 +187,7 @@ li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .who .detail { font-size: 13px; color: var(--gs-muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 select.purpose { flex: none; width: 170px; max-width: 100%; height: 32px; border-radius: 8px; padding: 0 8px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 13px; }
 .chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 14px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+li .chip { width: 104px; justify-content: center; padding: 0 8px; flex: none; } /* one aligned column */
 .power { font-size: 14px; font-weight: 500; width: 72px; text-align: right; }
 .meta { display: contents; }
 @media (max-width: 640px) {
