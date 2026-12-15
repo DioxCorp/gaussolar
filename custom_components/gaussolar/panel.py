@@ -120,7 +120,7 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
         "has_battery": manager.battery_sensor is not None,
         "battery_pct": manager.temperature(manager.battery_sensor),
         "battery_low": engine.battery_low,
-        "low_battery_max_loads": manager.low_battery_max_loads,
+        "battery_max_loads": manager.battery_max_loads,
         "consumers": consumers,
         "temper_ranges": list(TEMPER_RANGES),
     }

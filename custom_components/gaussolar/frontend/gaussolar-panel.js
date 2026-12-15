@@ -773,7 +773,7 @@ class GausSolarPanel extends HTMLElement {
       production: watts(data.production_w),
       committed: watts(data.committed_power_w),
       battery,
-      atOnce: data.battery_low ? String(data.low_battery_max_loads) : t.noLimit,
+      atOnce: data.battery_max_loads == null ? t.noLimit : String(data.battery_max_loads),
     };
   }
 

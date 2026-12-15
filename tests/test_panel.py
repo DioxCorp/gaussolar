@@ -35,7 +35,7 @@ async def test_subscribe_sends_a_snapshot_in_priority_order(hass, hass_ws_client
     assert first["power_w"] == 0.0
     assert data["has_battery"] is True
     assert data["battery_pct"] == 90.0
-    assert data["low_battery_max_loads"] == 1
+    assert data["battery_max_loads"] is None  # 90 %: no limit
 
 
 async def test_reorder_changes_priority_and_is_kept_across_a_reload(

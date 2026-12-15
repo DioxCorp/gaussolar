@@ -91,8 +91,8 @@ def test_global_config_defaults_match_decisions():
     assert config.start_dip_tolerance == minutes(1)
     assert config.stop_delay == minutes(1)
     assert config.production_unavailable_timeout == minutes(5)
-    assert config.battery_low_threshold_pct == 50
-    assert config.low_battery_max_loads == 1
+    assert config.handover_delay == minutes(1)
+    assert config.battery_limits == ((40, 1), (75, 2))
     assert (config.cycle_reset_time.hour, config.cycle_reset_time.minute) == (6, 0)
 
 
@@ -102,8 +102,11 @@ def test_global_config_defaults_match_decisions():
         {"base_load_w": -1},
         {"base_load_w": 900, "start_margin": 0.9},
         {"base_load_w": 900, "start_delay": minutes(-1)},
-        {"base_load_w": 900, "battery_low_threshold_pct": 101},
-        {"base_load_w": 900, "low_battery_max_loads": 0},
+        {"base_load_w": 900, "handover_delay": minutes(-1)},
+        {"base_load_w": 900, "battery_limits": ((101, 1),)},
+        {"base_load_w": 900, "battery_limits": ((40, 0),)},
+        {"base_load_w": 900, "battery_limits": ((75, 2), (40, 1))},
+        {"base_load_w": 900, "battery_limits": ((40, 2), (75, 1))},
     ],
 )
 def test_global_config_rejects_invalid_values(kwargs):

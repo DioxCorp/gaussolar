@@ -221,7 +221,8 @@ async def test_discharged_is_remembered_across_a_restart(hass, freezer, relays):
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert state(hass, "sensor.radiador_1_state") == "discharged"
-    assert state(hass, "sensor.radiador_2_state") == "waiting"
+    # Radiador 1 handed its slot over: Radiador 2 started after one minute.
+    assert state(hass, "sensor.radiador_2_state") == "charging"
 
 
 async def test_battery_low_sensor_only_with_a_battery(hass, relays):
