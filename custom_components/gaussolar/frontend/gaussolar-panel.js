@@ -128,13 +128,13 @@ const TEXT = {
 };
 
 const STATE_COLORS = {
-  charging: "#4caf50",
-  tempering: "#26c6da",
+  charging: "#EA580C",
+  tempering: "#F59E0B",
   waiting: "#7f7f7f", // grey: nothing happening, barely above the empty track
-  discharged: "#42a5f5",
-  forced: "#ff9800",
-  off: "#9e9e9e",
-  no_reading: "#ef5350",
+  discharged: "#0284C7",
+  forced: "#7C3AED",
+  off: "#374151",
+  no_reading: "#DC2626",
 };
 
 const STYLE = `
