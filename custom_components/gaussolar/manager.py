@@ -632,8 +632,8 @@ class GausSolarManager:
         return to_watts(_power_reading(self.hass, consumer.power_sensor))
 
     @property
-    def low_battery_max_loads(self) -> int:
-        return self.engine.config.low_battery_max_loads
+    def battery_max_loads(self) -> int | None:
+        return self.engine.battery_max_loads
 
     def target_of(self, consumer: Consumer) -> float:
         return self.targets.get(consumer.id, consumer.max_room_temp_c)

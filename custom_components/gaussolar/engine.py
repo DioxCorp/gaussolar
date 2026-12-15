@@ -33,8 +33,10 @@ DEFAULT_START_DELAY = timedelta(minutes=10)
 DEFAULT_START_DIP_TOLERANCE = timedelta(minutes=1)
 DEFAULT_STOP_DELAY = timedelta(minutes=1)
 DEFAULT_PRODUCTION_UNAVAILABLE_TIMEOUT = timedelta(minutes=5)
-DEFAULT_BATTERY_LOW_THRESHOLD_PCT = 50.0
-DEFAULT_LOW_BATTERY_MAX_LOADS = 1
+DEFAULT_HANDOVER_DELAY = timedelta(minutes=1)
+# Battery limits: below each threshold (%), at most that many loads ON at
+# once (Forced included). At or above the last threshold there is no limit.
+DEFAULT_BATTERY_LIMITS: tuple[tuple[float, int], ...] = ((40.0, 1), (75.0, 2))
 DEFAULT_CYCLE_RESET_TIME = time(6, 0)
 DEFAULT_CUTOFF_GRACE = timedelta(minutes=1)
 DEFAULT_CUTOFF_HOLD = timedelta(minutes=1)
@@ -110,12 +112,13 @@ class GlobalConfig:
     start_margin: float = DEFAULT_START_MARGIN
     start_delay: timedelta = DEFAULT_START_DELAY
     start_dip_tolerance: timedelta = DEFAULT_START_DIP_TOLERANCE
+    # Shorter start wait when a load hands its slot over to the next one.
+    handover_delay: timedelta = DEFAULT_HANDOVER_DELAY
     stop_delay: timedelta = DEFAULT_STOP_DELAY
     production_unavailable_timeout: timedelta = (
         DEFAULT_PRODUCTION_UNAVAILABLE_TIMEOUT
     )
-    battery_low_threshold_pct: float = DEFAULT_BATTERY_LOW_THRESHOLD_PCT
-    low_battery_max_loads: int = DEFAULT_LOW_BATTERY_MAX_LOADS
+    battery_limits: tuple[tuple[float, int], ...] = DEFAULT_BATTERY_LIMITS
     # A battery state-of-charge sensor is configured (else no battery rules).
     has_battery_sensor: bool = False
     cycle_reset_time: time = DEFAULT_CYCLE_RESET_TIME
@@ -131,6 +134,7 @@ class GlobalConfig:
         for name in (
             "start_delay",
             "start_dip_tolerance",
+            "handover_delay",
             "stop_delay",
             "production_unavailable_timeout",
             "cutoff_grace",
@@ -139,10 +143,17 @@ class GlobalConfig:
         ):
             if getattr(self, name) < timedelta(0):
                 raise ValueError(f"{name} must not be negative")
-        if not 0 <= self.battery_low_threshold_pct <= 100:
-            raise ValueError("battery_low_threshold_pct must be between 0 and 100")
-        if self.low_battery_max_loads < 1:
-            raise ValueError("low_battery_max_loads must be >= 1")
+        previous_pct, previous_max = -1.0, 0
+        for pct, max_loads in self.battery_limits:
+            if not 0 <= pct <= 100 or pct <= previous_pct:
+                raise ValueError(
+                    "battery_limits thresholds must be ascending, between 0 and 100"
+                )
+            if max_loads < 1 or max_loads < previous_max:
+                raise ValueError(
+                    "battery_limits max loads must be >= 1 and not decreasing"
+                )
+            previous_pct, previous_max = pct, max_loads
 
 
 class Purpose(Enum):
@@ -268,6 +279,10 @@ class Command:
 # --------------------------------------------------------------------------
 
 
+def _valid_pct(value: float | None) -> bool:
+    return value is not None and math.isfinite(value) and 0 <= value <= 100
+
+
 def start_threshold_w(
     base_load_w: float,
     committed_w: float,
@@ -326,8 +341,12 @@ class Engine:
         self._unavailable_since: datetime | None = None
         # Next daily cycle reset; set on the first evaluation.
         self._next_reset: datetime | None = None
-        # Low battery: current verdict, and since when there are too many ON.
+        # A load just handed its slot over (finished on its own): since when.
+        # The next start then needs only ``handover_delay``.
+        self._handover_since: datetime | None = None
+        # Battery: current verdicts, and since when there are too many ON.
         self._battery_low = False
+        self._battery_max_loads: int | None = None
         self._battery_shed_since: datetime | None = None
 
     # -- read-only views ---------------------------------------------------
@@ -429,7 +448,7 @@ class Engine:
         config = self._config
         deadlines = []
         if self._condition_since is not None:
-            deadlines.append(self._condition_since + config.start_delay)
+            deadlines.append(self._condition_since + self._start_wait())
         if self._shortfall_since is not None:
             deadlines.append(self._shortfall_since + config.stop_delay)
         if self._unavailable_since is not None and self._on:
@@ -467,8 +486,13 @@ class Engine:
 
     @property
     def battery_low(self) -> bool:
-        """Low-battery limit in force (as of the last evaluation)."""
+        """Battery below the lowest limit, or unreadable (last evaluation)."""
         return self._battery_low
+
+    @property
+    def battery_max_loads(self) -> int | None:
+        """Loads allowed ON at once by the battery now; None = no limit."""
+        return self._battery_max_loads
 
     @property
     def next_reset(self) -> datetime | None:
@@ -724,13 +748,14 @@ class Engine:
         if commands:
             return commands
 
-        # Low battery: shed down to the limit, last started first, one load
-        # per stop_delay. Forced loads count but are never shed.
+        # Battery limit: shed down to it, last started first, one load per
+        # stop_delay. Forced loads count but are never shed.
+        self._battery_max_loads = self._battery_limit(battery_pct)
         self._battery_low = self._is_battery_low(battery_pct)
         if (
-            self._battery_low
+            self._battery_max_loads is not None
             and self._on
-            and len(self.relays_on) > self._config.low_battery_max_loads
+            and len(self.relays_on) > self._battery_max_loads
         ):
             if self._battery_shed_since is None:
                 self._battery_shed_since = now
@@ -766,17 +791,29 @@ class Engine:
         self._shortfall_since = None
         return self._evaluate_start(now, production_w, readings)
 
+    def _battery_limit(self, battery_pct: float | None) -> int | None:
+        """Loads allowed ON at once by the battery; None = no limit.
+
+        Configured but without a valid reading: the strictest limit.
+        """
+        limits = self._config.battery_limits
+        if not self._config.has_battery_sensor or not limits:
+            return None
+        if not _valid_pct(battery_pct):
+            return limits[0][1]
+        for threshold_pct, max_loads in limits:
+            if battery_pct < threshold_pct:
+                return max_loads
+        return None
+
     def _is_battery_low(self, battery_pct: float | None) -> bool:
-        """Below the threshold, or configured but without a valid reading."""
-        if not self._config.has_battery_sensor:
+        """Below the lowest limit, or configured but without a valid reading."""
+        limits = self._config.battery_limits
+        if not self._config.has_battery_sensor or not limits:
             return False
-        if (
-            battery_pct is None
-            or not math.isfinite(battery_pct)
-            or not 0 <= battery_pct <= 100
-        ):
+        if not _valid_pct(battery_pct):
             return True
-        return battery_pct < self._config.battery_low_threshold_pct
+        return battery_pct < limits[0][0]
 
     def _check_loads(
         self, now: datetime, readings: Mapping[str, LoadReading]
@@ -810,6 +847,7 @@ class Engine:
                     self._no_reading.add(load_id)
                     if load_id in self._on:
                         commands.append(self._turn_off(load_id))
+                        self._open_handover(now)
                 continue
             self._invalid_since.pop(load_id, None)
             self._no_reading.discard(load_id)
@@ -821,6 +859,7 @@ class Engine:
             ):
                 if load_id in self._on:
                     commands.append(self._turn_off(load_id))
+                    self._open_handover(now)
                 self._discharged.add(load_id)
                 continue
 
@@ -835,6 +874,7 @@ class Engine:
                 if now - below_since >= config.cutoff_hold:
                     commands.append(self._turn_off(load_id))
                     self._discharged.add(load_id)
+                    self._open_handover(now)
             else:
                 self._below_since.pop(load_id, None)
         return commands
@@ -853,6 +893,7 @@ class Engine:
             return None
         self._set_mode_quietly(load_id, Mode.AUTO)
         self._discharged.add(load_id)
+        self._open_handover(now)
         return Command(load_id, Action.TURN_OFF)
 
     def _stopped_drawing(
@@ -929,6 +970,7 @@ class Engine:
         if now_on and not was_on:
             return Command(load_id, Action.TURN_ON)
         if was_on and not now_on:
+            self._open_handover(now)
             return Command(load_id, Action.TURN_OFF)
         return None
 
@@ -949,14 +991,22 @@ class Engine:
         """
         candidate = self.next_candidate()
         if candidate is None or (
-            self._battery_low
-            and len(self.relays_on) >= self._config.low_battery_max_loads
+            self._battery_max_loads is not None
+            and len(self.relays_on) >= self._battery_max_loads
         ):
             self._reset_start_timer()
             return []
 
-        if self._candidate_id != candidate.load_id:
+        if self._candidate_id is not None and self._candidate_id != candidate.load_id:
             self._reset_start_timer()
+
+        # A handover only counts if the surplus is there right away.
+        if (
+            self._handover_since is not None
+            and self._condition_since is None
+            and now - self._handover_since > self._config.start_dip_tolerance
+        ):
+            self._handover_since = None
 
         condition_met = production_w is not None and production_w >= start_threshold_w(
             self._config.base_load_w,
@@ -982,7 +1032,7 @@ class Engine:
             self._candidate_id = candidate.load_id
             self._condition_since = now
 
-        if now - self._condition_since < self._config.start_delay:
+        if now - self._condition_since < self._start_wait():
             return []
         if not candidate.reading_is_valid(readings.get(candidate.load_id)):
             return []
@@ -1017,7 +1067,20 @@ class Engine:
         self._reset_start_timer()
         return commands
 
+    def _start_wait(self) -> timedelta:
+        """Wait before a start: short when a load has just handed over."""
+        if self._handover_since is not None:
+            return min(self._config.handover_delay, self._config.start_delay)
+        return self._config.start_delay
+
+    def _open_handover(self, now: datetime) -> None:
+        """A load left its slot on its own (finished, or no reading): the
+        next one may start after ``handover_delay`` if the surplus is there.
+        """
+        self._handover_since = now
+
     def _reset_start_timer(self) -> None:
         self._candidate_id = None
         self._condition_since = None
         self._dip_since = None
+        self._handover_since = None

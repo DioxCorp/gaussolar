@@ -32,6 +32,8 @@ def off(load_id: str) -> Command:
 def running(*loads: LoadConfig, **config) -> Engine:
     """All loads ON with the battery full; ends at T0."""
     config.setdefault("has_battery_sensor", True)
+    # These tests use one limit: below 50 %, one load at a time.
+    config.setdefault("battery_limits", ((50.0, 1),))
     engine = Engine(GlobalConfig(base_load_w=900, **config), loads)
     moment = T0 - m(10 * len(loads)) - s(len(loads))
     for load in loads:
@@ -118,7 +120,7 @@ def test_after_recovery_more_loads_start_with_the_normal_ten_minutes():
 
 
 def test_threshold_and_limit_are_configurable():
-    engine = running(RAD1, RAD2, RAD3, battery_low_threshold_pct=30, low_battery_max_loads=2)
+    engine = running(RAD1, RAD2, RAD3, battery_limits=((30.0, 2),))
     assert engine.evaluate(T0, PLENTY, battery_pct=35) == []
     assert not engine.battery_low
     engine.evaluate(T0 + m(1), PLENTY, battery_pct=25)
@@ -131,3 +133,55 @@ def test_next_check_at_covers_battery_shedding():
     engine = running(RAD1, RAD2)
     engine.evaluate(T0, PLENTY, battery_pct=40)
     assert engine.next_check_at() == T0 + m(1)
+
+
+# -- default limits: below 40 % one load, below 75 % two, then no limit ------
+
+
+def tiered(*loads: LoadConfig) -> Engine:
+    return Engine(GlobalConfig(base_load_w=900, has_battery_sensor=True), loads)
+
+
+@pytest.mark.parametrize(
+    ("pct", "limit", "low"),
+    [(0, 1, True), (39, 1, True), (40, 2, False), (74, 2, False), (75, None, False), (100, None, False)],
+)
+def test_default_battery_limits(pct, limit, low):
+    engine = tiered(RAD1, RAD2, RAD3)
+    engine.evaluate(T0, 0, battery_pct=pct)
+    assert engine.battery_max_loads == limit
+    assert engine.battery_low is low
+
+
+def test_unreadable_battery_takes_the_strictest_limit():
+    engine = tiered(RAD1)
+    engine.evaluate(T0, 0, battery_pct=None)
+    assert engine.battery_max_loads == 1
+    assert engine.battery_low
+
+
+def test_between_40_and_75_two_loads_start_and_no_third():
+    engine = tiered(RAD1, RAD2, RAD3)
+    engine.evaluate(T0, PLENTY, battery_pct=60)
+    assert engine.evaluate(T0 + m(10), PLENTY, battery_pct=60) == [on("radiator_1")]
+    engine.evaluate(T0 + m(10) + s(1), PLENTY, battery_pct=60)
+    assert engine.evaluate(T0 + m(20) + s(1), PLENTY, battery_pct=60) == [
+        on("radiator_2")
+    ]
+    for step in range(21, 90):
+        assert engine.evaluate(T0 + m(step), PLENTY, battery_pct=70) == []
+    assert engine.active_load_ids == ("radiator_1", "radiator_2")
+    # 75 %: no limit, the third one starts with the normal ten minutes.
+    engine.evaluate(T0 + m(90), PLENTY, battery_pct=75)
+    assert engine.evaluate(T0 + m(99), PLENTY, battery_pct=75) == []
+    assert engine.evaluate(T0 + m(100), PLENTY, battery_pct=75) == [on("radiator_3")]
+
+
+def test_falling_below_75_sheds_down_to_two_and_below_40_to_one():
+    engine = running(RAD1, RAD2, RAD3, battery_limits=((40.0, 1), (75.0, 2)))
+    engine.evaluate(T0, PLENTY, battery_pct=74)
+    assert engine.evaluate(T0 + m(1), PLENTY, battery_pct=74) == [off("radiator_3")]
+    assert engine.evaluate(T0 + m(2), PLENTY, battery_pct=74) == []
+    engine.evaluate(T0 + m(3), PLENTY, battery_pct=39)
+    assert engine.evaluate(T0 + m(4), PLENTY, battery_pct=39) == [off("radiator_2")]
+    assert engine.active_load_ids == ("radiator_1",)
