@@ -74,7 +74,9 @@ from .const import (
     DEFAULT_MAX_ROOM_TEMP_C,
     DOMAIN,
     AC_MODES,
-    DEFAULT_AC_MODE,
+    DEFAULT_SEASON,
+    SEASON_COOL,
+    SEASONS,
     KIND_AIR_CONDITIONER,
     KIND_RESISTIVE_LOAD,
     KIND_STORAGE_HEATER,
@@ -240,8 +242,12 @@ class GausSolarManager:
         # listed = Charge. Chosen in the panel, kept until changed.
         self.purposes: dict[str, str] = {}
         # Mode each air conditioner is switched on in ("heat" or "cool"),
-        # chosen in the panel; not listed = DEFAULT_AC_MODE.
+        # chosen in the panel; not listed = the season's mode.
         self.ac_modes: dict[str, str] = {}
+        # Heat or Cool for the whole installation (panel); see SEASONS.
+        self.season: str = DEFAULT_SEASON
+        # Consumers added since GausSolar last saved (not in its order).
+        self._new_ids: set[str] = set()
         self.engine = self._new_engine()
         # Stopped until the user switches it to Automatic (also when new).
         self.automatic = DEFAULT_AUTOMATIC
@@ -318,6 +324,7 @@ class GausSolarManager:
         await self._restore()
         if self.automatic:
             self._keep_running()
+            self._adopt_new()
             await self._take_relays()
         else:
             _LOGGER.info("Start: GausSolar is stopped; relays are left as they are")
@@ -350,6 +357,22 @@ class GausSolarManager:
         self.engine.restore_running(running)
         for load_id, _ in self.engine.running_since:
             _LOGGER.info("Reload: %s stays on", self._consumer(load_id).name)
+
+    def _adopt_new(self) -> None:
+        """A consumer just added that is already on stays on, in Forced,
+        as if it had been switched on by hand."""
+        now = dt_util.now()
+        for consumer in self.consumers:
+            if consumer.id not in self._new_ids:
+                continue
+            if self._relay_state(consumer) != STATE_ON:
+                continue
+            if self.season == SEASON_COOL and consumer.is_storage_heater:
+                continue  # Off in Cool, like every storage heater.
+            _LOGGER.info("%s: added while on, now Forced", consumer.name)
+            self.engine.switched_from_outside(consumer.id, True)
+            self._log_event(now, consumer, "forced_on_add")
+        self._new_ids = set()
 
     async def _take_relays(self) -> None:
         """Automatic start: relays as the engine wants (off unless Forced)."""
@@ -405,6 +428,10 @@ class GausSolarManager:
         self._saved_running = list(saved.get("running", []))
         self._saved_at = dt_util.parse_datetime(saved.get("saved_at") or "")
         ids = {c.id for c in self.consumers}
+        if "order" in saved:
+            self._new_ids = ids - set(saved["order"])
+        if saved.get("season") in SEASONS:
+            self.season = saved["season"]
         self.purposes = {
             k: temper_range_id(v)
             for k, v in saved.get("purposes", {}).items()
@@ -445,6 +472,11 @@ class GausSolarManager:
                 phases[load_id] = ForcedTemperPhase(value)
             except ValueError:
                 continue
+            if self.season == SEASON_COOL:
+                # The cycle reset put them back in Automatic: Off again.
+                for consumer in self.consumers:
+                    if consumer.is_storage_heater and consumer.id not in modes:
+                        modes[consumer.id] = Mode.OFF
         if self.automatic:  # Stopped means every mode is Auto.
             self.engine.restore_modes(modes, phases)
         self._saved_discharged = self.engine.discharged_load_ids
@@ -472,6 +504,7 @@ class GausSolarManager:
                 "targets": dict(sorted(self.targets.items())),
                 "purposes": dict(sorted(self.purposes.items())),
                 "ac_modes": dict(sorted(self.ac_modes.items())),
+                "season": self.season,
                 "order": list(self.engine.priority_order),
                 "automatic": self.automatic,
                 # For a reload of the configuration (see _keep_running).
@@ -507,11 +540,26 @@ class GausSolarManager:
         new_state = _on_off(consumer, new.state)
         if new_state not in (STATE_ON, STATE_OFF) or old_state not in (STATE_ON, STATE_OFF):
             return
-        if new_state == old_state:
-            return
         now = dt_util.now()
         ordered_at = self._ordered.get(consumer.id, {}).get(new_state)
-        if ordered_at is not None and now - ordered_at < OWN_ORDER_WINDOW:
+        own_order = ordered_at is not None and now - ordered_at < OWN_ORDER_WINDOW
+        if new_state == old_state:
+            if (
+                consumer.is_air_conditioner
+                and new_state == STATE_ON
+                and new.state != old.state
+                and not own_order
+            ):
+                # Its mode changed from outside (remote, its app, Home
+                # Assistant): the user's choice, so Forced in that mode.
+                _LOGGER.info(
+                    "%s: mode changed to %s from outside GausSolar", consumer.name, new.state
+                )
+                self._log_event(now, consumer, "outside_mode")
+                if self.automatic and self.engine.mode(consumer.id) is Mode.AUTO:
+                    self.engine.switched_from_outside(consumer.id, True)
+            return
+        if own_order:
             return
         _LOGGER.info(
             "%s: relay %s switched %s from outside GausSolar", consumer.name, consumer.switch, new_state
@@ -560,12 +608,15 @@ class GausSolarManager:
                 internal_temp_c=_float_state(self.hass, consumer.internal_probe),
             )
         battery = _float_state(self.hass, self.battery_sensor)
+        reset_due = self.engine.next_reset
         commands = self.engine.evaluate(
             _naive_local(now), self.production_w, readings, battery
         )
         if self.automatic:
             for command in commands:
                 self._send(command, now)
+            if reset_due is not None and self.engine.next_reset != reset_due:
+                self._heaters_off_for_cool(now)
             self._enforce(now, {c.load_id for c in commands})
         else:
             for command in commands:
@@ -776,7 +827,7 @@ class GausSolarManager:
 
     def ac_mode_of(self, consumer: Consumer) -> str:
         """Mode an air conditioner is switched on in ("heat" or "cool")."""
-        return self.ac_modes.get(consumer.id, DEFAULT_AC_MODE)
+        return self.ac_modes.get(consumer.id, self.season)
 
     def ac_modes_offered(self, consumer: Consumer) -> list[str]:
         """The AC_MODES its thermostat has (all of them if unknown)."""
@@ -820,6 +871,50 @@ class GausSolarManager:
                 self.hass.async_create_task(self._call(consumer, SERVICE_TURN_ON))
         self.hass.async_create_task(self._save())
         self._notify()
+
+    @callback
+    def set_season(self, season: str) -> None:
+        """Heat or Cool for the whole installation, from the panel.
+
+        Every air conditioner goes to that mode (sent at once if it is on).
+        Cool: every storage heater to Off. Heat: storage heaters in Off back
+        to Automatic. Resistive loads are left alone.
+        """
+        if season not in SEASONS:
+            raise ValueError(f"unknown season {season}")
+        self.season = season
+        _LOGGER.info("GausSolar: season %s", season)
+        now = dt_util.now()
+        for consumer in self.consumers:
+            if consumer.is_air_conditioner:
+                if season not in self.ac_modes_offered(consumer):
+                    continue
+                self.ac_modes[consumer.id] = season
+                if self._relay_state(consumer) == STATE_ON and (
+                    consumer.id in self.engine.relays_on
+                ):
+                    self.hass.async_create_task(self._call(consumer, SERVICE_TURN_ON))
+            elif consumer.is_storage_heater and self.automatic:
+                if season == SEASON_COOL:
+                    mode = Mode.OFF
+                elif self.engine.mode(consumer.id) is Mode.OFF:
+                    mode = Mode.AUTO
+                else:
+                    continue
+                for command in self.engine.set_mode(consumer.id, mode):
+                    self._send(command, now)
+        self.hass.async_create_task(self._save())
+        self._evaluate()
+
+    def _heaters_off_for_cool(self, now: datetime) -> None:
+        """In Cool, storage heaters in Automatic go to Off (after the cycle
+        reset, or when GausSolar is switched to Automatic)."""
+        if self.season != SEASON_COOL or not self.automatic:
+            return
+        for consumer in self.consumers:
+            if consumer.is_storage_heater and self.engine.mode(consumer.id) is Mode.AUTO:
+                for command in self.engine.set_mode(consumer.id, Mode.OFF):
+                    self._send(command, now)
 
     def _apply_order(self, order: list[str]) -> None:
         self.engine.reorder(order)
@@ -875,6 +970,7 @@ class GausSolarManager:
                     _LOGGER.info("%s was switched on by hand: now Forced", consumer.name)
                     self.engine.switched_from_outside(consumer.id, True)
                     self._log_event(now, consumer, "forced_on_resume")
+            self._heaters_off_for_cool(now)
         else:
             _LOGGER.warning("GausSolar: STOP, switching every relay off")
             for consumer in self.consumers:

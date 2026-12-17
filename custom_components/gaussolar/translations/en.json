@@ -237,6 +237,13 @@
           "forced": "Forced",
           "off": "Off"
         }
+      },
+      "season": {
+        "name": "Season",
+        "state": {
+          "heat": "Heat",
+          "cool": "Cool"
+        }
       }
     },
     "climate": {

@@ -44,7 +44,14 @@ KINDS = (KIND_RESISTIVE_LOAD, KIND_STORAGE_HEATER, KIND_AIR_CONDITIONER)
 # panel); off is always the thermostat's "off" mode. Its setpoint, fan and
 # presets are left as the user set them.
 AC_MODES = ("heat", "cool")
-DEFAULT_AC_MODE = "heat"
+# Installation-wide mode, chosen in the panel. Heat (winter): storage
+# heaters and air conditioners (in Heat) run. Cool (summer): every air
+# conditioner goes to Cool and every storage heater to Off; resistive loads
+# (water heater, pool) are left alone. Its values are AC_MODES.
+SEASON_HEAT = "heat"
+SEASON_COOL = "cool"
+SEASONS = (SEASON_HEAT, SEASON_COOL)
+DEFAULT_SEASON = SEASON_HEAT
 # A single air conditioner has a compressor (outdoor unit) of its own; the
 # indoor units of a multisplit share one. Units of a multisplit with the
 # same meter (or none) are taken to share the same compressor.
