@@ -12,6 +12,8 @@ from gaussolar_engine import (
     LoadState,
 )
 
+from tests.engine_config import config as engine_config
+
 T0 = datetime(2026, 12, 12, 12, 0, 0)
 START_DELAY = timedelta(minutes=10)
 
@@ -39,7 +41,7 @@ def on(load_id: str) -> Command:
 def running_engine(*loads: LoadConfig, **config) -> Engine:
     """Engine with every load already ON, started with the normal start rule."""
     config.setdefault("base_load_w", 900)
-    engine = Engine(GlobalConfig(**config), loads)
+    engine = Engine(engine_config(**config), loads)
     moment = T0 - timedelta(hours=2)
     for load in loads:
         engine.evaluate(moment, 100_000)
@@ -185,7 +187,7 @@ def test_unavailable_timeout_is_configurable():
 
 
 def test_lost_reading_with_nothing_on_does_nothing():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD1])
+    engine = Engine(engine_config(base_load_w=900), [RAD1])
     for step in range(0, 31, 5):
         assert engine.evaluate(T0 + minutes(step), None) == []
     assert engine.next_check_at() is None
@@ -203,6 +205,6 @@ def test_next_check_at_covers_shutdown_timers():
 
 
 def test_load_state_rejects_unknown_ids():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD1])
+    engine = Engine(engine_config(base_load_w=900), [RAD1])
     with pytest.raises(KeyError):
         engine.load_state("nope")

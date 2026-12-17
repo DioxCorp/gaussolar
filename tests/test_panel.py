@@ -95,6 +95,7 @@ async def test_panel_is_registered_for_admins_when_the_frontend_runs(
         patch("homeassistant.components.panel_custom.async_register_panel") as register,
         patch.object(hass, "http", create=True) as http,
         patch("homeassistant.components.frontend.async_remove_panel") as remove,
+        patch("homeassistant.components.frontend.async_panel_exists", return_value=False),
     ):
         http.async_register_static_paths = _async_noop
         entry = await setup(hass)
@@ -103,7 +104,11 @@ async def test_panel_is_registered_for_admins_when_the_frontend_runs(
         assert register.call_args.kwargs["module_url"].startswith(
             "/gaussolar_static/gaussolar-panel.js?v="
         )
+        # A reload (e.g. after saving settings) keeps the panel.
         assert await hass.config_entries.async_unload(entry.entry_id)
+        remove.assert_not_called()
+        # Deleting GausSolar takes it away.
+        assert await hass.config_entries.async_remove(entry.entry_id)
         remove.assert_called_once()
 
 

@@ -38,15 +38,6 @@ KIND_RESISTIVE_LOAD = "resistive_load"
 KIND_STORAGE_HEATER = "storage_heater"
 KINDS = (KIND_RESISTIVE_LOAD, KIND_STORAGE_HEATER)
 
-# Templar ranges of the internal probe, chosen per storage heater in the
-# panel: (bottom, top) in °C. Automatic + Templar heats up to the top and is
-# then discharged; Forced + Templar heats again once below the bottom.
-TEMPER_RANGES: dict[str, tuple[float, float]] = {
-    "30-60": (30.0, 60.0),
-    "60-90": (60.0, 90.0),
-    "90-120": (90.0, 120.0),
-}
-
 # Not asked at setup; stored with these defaults and changed in the panel.
 DEFAULT_CUTOFF_PCT = 10
 DEFAULT_MAX_ROOM_TEMP_C = 23  # Storage heaters only.

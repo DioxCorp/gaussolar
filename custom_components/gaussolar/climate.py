@@ -103,8 +103,12 @@ class ConsumerThermostat(ConsumerEntity, ClimateEntity):
             ),
             "gaussolar_state": self.manager.state_of(self.consumer.id).value,
             # "charge", or the Templar range of the internal probe ("60-90").
-            "gaussolar_purpose": self.manager.temper_range_of(self.consumer) or "charge",
+            "gaussolar_purpose": self._purpose_text(),
         }
+
+    def _purpose_text(self) -> str:
+        range_id = self.manager.temper_range_of(self.consumer)
+        return "charge" if range_id is None else self.manager.temper_range_label(range_id)
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         self.manager.set_mode(self.consumer.id, _MODE_OF_HVAC[hvac_mode])

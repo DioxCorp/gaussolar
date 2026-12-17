@@ -44,7 +44,7 @@ async def test_templar_range_is_shown_and_kept_across_a_reload(hass, hass_ws_cli
     await reload(hass, entry)
     manager = entry.runtime_data
     salon = next(c for c in manager.consumers if c.name == "Salon")
-    assert manager.temper_range_of(salon) == "60-90"
+    assert manager.temper_range_of(salon) == "mid"  # the 60-90 slot
     # Back to Charge.
     assert (await set_purpose(hass, hass_ws_client, "Salon", None))["success"]
     assert hass.states.get("climate.salon").attributes["gaussolar_purpose"] == "charge"

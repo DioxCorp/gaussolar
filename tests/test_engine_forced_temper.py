@@ -16,6 +16,8 @@ from gaussolar_engine import (
     Purpose,
 )
 
+from tests.engine_config import config as engine_config
+
 T0 = datetime(2026, 12, 12, 12, 0, 0)
 PLENTY = 100_000
 
@@ -55,7 +57,7 @@ def forced(
     temp: float | None = 40, *, production: float | None = 0
 ) -> tuple[Engine, list[Command]]:
     """RAD_T put in Forced at T0 and evaluated once, with no sun by default."""
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD_T, RAD2])
+    engine = Engine(engine_config(base_load_w=900), [RAD_T, RAD2])
     assert engine.set_mode("radiator_t", Mode.FORCED) == []  # decided on evaluate
     return engine, engine.evaluate(T0, production, temps(temp))
 
@@ -118,7 +120,7 @@ def test_probe_above_valid_range_counts_as_no_reading():
 
 
 def test_forced_temper_survives_the_cycle_reset_but_plain_forced_does_not():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD_T, RAD2])
+    engine = Engine(engine_config(base_load_w=900), [RAD_T, RAD2])
     engine.set_mode("radiator_t", Mode.FORCED)
     assert engine.set_mode("radiator_2", Mode.FORCED) == [on("radiator_2")]
     evening = datetime(2026, 12, 12, 22, 0)
@@ -137,7 +139,7 @@ def test_forced_temper_survives_the_cycle_reset_but_plain_forced_does_not():
 
 
 def test_restored_forced_temper_rests_until_below_the_bottom():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD_T, RAD2])
+    engine = Engine(engine_config(base_load_w=900), [RAD_T, RAD2])
     engine.restore_modes({"radiator_t": Mode.FORCED})
     assert engine.relays_on == frozenset()  # nothing switched on at start
     assert engine.evaluate(T0, 0, temps(75)) == []  # within the range: rests
@@ -161,7 +163,7 @@ def test_leaving_forced_switches_off_and_forgets_the_cycle():
 
 def test_set_purpose_to_temper_on_a_forced_charge_load():
     charge = LoadConfig("radiator_t", 1600, priority=1, has_power_meter=True)
-    engine = Engine(GlobalConfig(base_load_w=900), [charge, RAD2])
+    engine = Engine(engine_config(base_load_w=900), [charge, RAD2])
     assert engine.set_mode("radiator_t", Mode.FORCED) == [on("radiator_t")]
     # Templar 60-90: no OFF then ON, it heats on towards the new top.
     assert engine.set_purpose("radiator_t", Purpose.TEMPER, 90, 60) == []
@@ -180,7 +182,7 @@ def test_set_purpose_to_temper_on_a_forced_charge_load():
 
 
 def test_set_purpose_in_automatic_gives_a_fresh_start():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD_T, RAD2])
+    engine = Engine(engine_config(base_load_w=900), [RAD_T, RAD2])
     engine.evaluate(T0, PLENTY, temps(95))  # Templar at the top: DISCHARGED
     assert engine.load_state("radiator_t") is LoadState.DISCHARGED
     assert engine.set_purpose("radiator_t", Purpose.CHARGE) == []
@@ -189,7 +191,7 @@ def test_set_purpose_in_automatic_gives_a_fresh_start():
 
 
 def test_automatic_temper_ignores_the_bottom_and_stops_at_the_top():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD_T, RAD2])
+    engine = Engine(engine_config(base_load_w=900), [RAD_T, RAD2])
     engine.evaluate(T0, PLENTY, temps(40))
     assert engine.evaluate(T0 + m(10), PLENTY, temps(40)) == [on("radiator_t")]
     assert engine.load_state("radiator_t") is LoadState.TEMPERING
@@ -243,7 +245,7 @@ def test_forced_temper_drawing_again_resets_the_minute():
 
 
 def test_restored_forced_temper_goes_on_heating_if_it_was():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD_T, RAD2])
+    engine = Engine(engine_config(base_load_w=900), [RAD_T, RAD2])
     engine.restore_modes({"radiator_t": Mode.FORCED}, {"radiator_t": ForcedTemperPhase.HEATING})
     assert engine.relays_on == {"radiator_t"}  # switched on at start by the caller
     assert engine.evaluate(T0, 0, temps(79)) == []  # below 90: heats on
@@ -251,7 +253,7 @@ def test_restored_forced_temper_goes_on_heating_if_it_was():
 
 
 def test_restored_forced_temper_goes_on_resting_if_it_was():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD_T, RAD2])
+    engine = Engine(engine_config(base_load_w=900), [RAD_T, RAD2])
     engine.restore_modes({"radiator_t": Mode.FORCED}, {"radiator_t": ForcedTemperPhase.RESTING})
     assert engine.evaluate(T0, 0, temps(79)) == []
     assert engine.evaluate(T0 + m(1), 0, temps(59)) == [on("radiator_t")]

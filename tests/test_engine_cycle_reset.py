@@ -13,6 +13,8 @@ from gaussolar_engine import (
     Purpose,
 )
 
+from tests.engine_config import config as engine_config
+
 DAY1 = datetime(2026, 12, 12)
 PLENTY = 100_000
 RAD1 = LoadConfig("radiator_1", 1600, priority=1, has_power_meter=True)
@@ -30,7 +32,7 @@ def power(value: float, *load_ids: str) -> dict:
 def discharged_engine(*loads: LoadConfig, **config) -> Engine:
     """radiator_1 started at 12:10 on day 1 and was DISCHARGED at 12:12."""
     loads = loads or (RAD1,)
-    engine = Engine(GlobalConfig(base_load_w=900, **config), loads)
+    engine = Engine(engine_config(base_load_w=900, **config), loads)
     ids = [load.load_id for load in loads]
     engine.evaluate(at(1, 12), PLENTY, power(1500, *ids))
     assert engine.evaluate(at(1, 12, 10), PLENTY, power(1500, *ids)) == [
@@ -100,7 +102,7 @@ def test_several_days_without_evaluation_reset_once_and_keep_the_schedule():
 
 
 def test_first_evaluation_never_resets():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD1])
+    engine = Engine(engine_config(base_load_w=900), [RAD1])
     engine.evaluate(at(1, 6), 0, power(3))
     assert engine.next_reset == at(2, 6)
 
@@ -125,7 +127,7 @@ def test_templar_still_at_target_after_reset_is_discharged_again():
     load = LoadConfig(
         "radiator_t", 1600, priority=1, purpose=Purpose.TEMPER, temper_target_c=60
     )
-    engine = Engine(GlobalConfig(base_load_w=900), [load])
+    engine = Engine(engine_config(base_load_w=900), [load])
     engine.evaluate(at(1, 12), PLENTY, {"radiator_t": LoadReading(internal_temp_c=70)})
     assert engine.load_state("radiator_t") is LoadState.DISCHARGED
     engine.evaluate(at(2, 6), 0, {"radiator_t": LoadReading(internal_temp_c=65)})
@@ -139,7 +141,7 @@ def test_discharged_loads_can_be_saved_and_restored():
     assert engine.discharged_load_ids == frozenset({"radiator_1"})
 
     # After a restart: a fresh engine gets the saved set back.
-    fresh = Engine(GlobalConfig(base_load_w=900), (RAD1, RAD2))
+    fresh = Engine(engine_config(base_load_w=900), (RAD1, RAD2))
     fresh.restore_discharged(engine.discharged_load_ids | {"deleted_consumer"})
     assert fresh.load_state("radiator_1") is LoadState.DISCHARGED
     assert fresh.load_state("radiator_2") is LoadState.WAITING

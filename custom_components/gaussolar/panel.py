@@ -21,9 +21,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN, TEMPER_RANGES
+from .const import DOMAIN
 from .engine import Mode
 from .manager import SIGNAL_UPDATE, GausSolarManager
+from .settings import TEMPER_RANGE_IDS, Settings, SettingsError
 from .state_history import async_history
 
 PANEL_URL_PATH = DOMAIN
@@ -44,6 +45,8 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_log_days)
     websocket_api.async_register_command(hass, ws_log_day)
     websocket_api.async_register_command(hass, ws_history)
+    websocket_api.async_register_command(hass, ws_settings_get)
+    websocket_api.async_register_command(hass, ws_settings_set)
 
 
 async def async_register_panel(hass: HomeAssistant) -> None:
@@ -51,8 +54,13 @@ async def async_register_panel(hass: HomeAssistant) -> None:
     if "frontend" not in hass.config.components:
         return
     # Imported here: the frontend is not loaded in every environment.
-    from homeassistant.components import panel_custom
+    from homeassistant.components import frontend, panel_custom
     from homeassistant.components.http import StaticPathConfig
+
+    # Kept across reloads (saving settings reloads GausSolar): taking it out
+    # would throw the user out of the panel they are using.
+    if frontend.async_panel_exists(hass, PANEL_URL_PATH):
+        return
 
     if not hass.data.get(_STATIC_REGISTERED):
         await hass.http.async_register_static_paths(
@@ -122,7 +130,10 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
         "battery_low": engine.battery_low,
         "battery_max_loads": manager.battery_max_loads,
         "consumers": consumers,
-        "temper_ranges": list(TEMPER_RANGES),
+        "temper_ranges": [
+            {"id": range_id, "low": low, "high": high}
+            for range_id, (low, high) in manager.settings.temper_ranges.items()
+        ],
     }
 
 
@@ -180,8 +191,8 @@ def ws_reorder(
     {
         vol.Required("type"): f"{DOMAIN}/set_purpose",
         vol.Required("consumer_id"): str,
-        # None = Charge; otherwise a Templar range (see TEMPER_RANGES).
-        vol.Required("temper_range"): vol.Any(None, vol.In(list(TEMPER_RANGES))),
+        # None = Charge; otherwise a Templar range slot (see TEMPER_RANGE_IDS).
+        vol.Required("temper_range"): vol.Any(None, str),
     }
 )
 @websocket_api.require_admin
@@ -314,3 +325,46 @@ async def ws_history(
         connection.send_error(msg["id"], "invalid_day", "Use YYYY-MM-DD")
         return
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/settings/get"})
+@websocket_api.require_admin
+@callback
+def ws_settings_get(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The installation settings, with their defaults (panel "Ajustes")."""
+    manager = _manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "GausSolar is not running")
+        return
+    connection.send_result(
+        msg["id"],
+        {
+            "values": manager.settings.as_dict(),
+            "defaults": Settings(base_load_w=manager.settings.base_load_w).as_dict(),
+            "has_battery": manager.battery_sensor is not None,
+            "temper_range_ids": list(TEMPER_RANGE_IDS),
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/settings/set", vol.Required("values"): dict}
+)
+@websocket_api.require_admin
+@callback
+def ws_settings_set(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Save the settings; GausSolar reloads with them (loads ON stay ON)."""
+    manager = _manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "GausSolar is not running")
+        return
+    try:
+        changed = manager.save_settings(msg["values"])
+    except SettingsError as err:
+        connection.send_error(msg["id"], "invalid_setting", str(err))
+        return
+    connection.send_result(msg["id"], {"changed": changed})
