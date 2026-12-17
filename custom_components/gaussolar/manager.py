@@ -57,6 +57,10 @@ from .const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
     CONF_CUTOFF_PCT,
+    AC_MULTISPLIT,
+    AC_RUNNING_SHARE,
+    AC_SINGLE,
+    CONF_AC_SYSTEM,
     CONF_ENERGY_PARENT,
     CONF_INTERNAL_TEMP_SENSOR,
     CONF_KIND,
@@ -162,7 +166,9 @@ class Consumer:
         self.max_room_temp_c: float = data.get(
             CONF_MAX_ROOM_TEMP_C, DEFAULT_MAX_ROOM_TEMP_C
         )
+        # Air conditioners: their maximum power.
         self.nominal_power_w: float = data[CONF_NOMINAL_POWER_W]
+        self.ac_system: str = data.get(CONF_AC_SYSTEM, AC_SINGLE)
         self.cutoff_ratio: float = (
             data.get(CONF_CUTOFF_PCT, DEFAULT_CUTOFF_PCT) / 100
         )
@@ -178,8 +184,25 @@ class Consumer:
                 self.power_sensor,
                 self.nominal_power_w,
                 self.cutoff_ratio,
+                self.compressor,
             )
         )
+
+    @property
+    def expected_power_w(self) -> float:
+        """What it draws when ON: an air conditioner, half its maximum."""
+        if self.is_air_conditioner:
+            return self.nominal_power_w * AC_RUNNING_SHARE
+        return self.nominal_power_w
+
+    @property
+    def compressor(self) -> str | None:
+        """Air conditioners: the compressor (outdoor unit) it runs on."""
+        if not self.is_air_conditioner:
+            return None
+        if self.ac_system == AC_MULTISPLIT:
+            return f"{AC_MULTISPLIT}:{self.power_sensor or ''}"
+        return self.id
 
     @property
     def is_storage_heater(self) -> bool:
@@ -253,7 +276,7 @@ class GausSolarManager:
             [
                 LoadConfig(
                     load_id=c.id,
-                    nominal_power_w=c.nominal_power_w,
+                    nominal_power_w=c.expected_power_w,
                     priority=n,
                     # An air conditioner keeps its temperature by itself: its
                     # low draw at the setpoint is not "finished" (no 1/10).
@@ -261,6 +284,7 @@ class GausSolarManager:
                         c.power_sensor is not None and not c.is_air_conditioner
                     ),
                     cutoff_ratio=c.cutoff_ratio,
+                    compressor=c.compressor,
                     **self._purpose_kwargs(c),
                 )
                 for n, c in enumerate(self.consumers)
@@ -528,8 +552,9 @@ class GausSolarManager:
                 and consumer.id in wanted_on
                 and self._relay_state(consumer) != STATE_ON
             ):
-                # Stopped: a load it would have on draws its nominal power.
-                power = consumer.nominal_power_w
+                # Stopped: a load it would have on draws its nominal power
+                # (an air conditioner: its reservation counts).
+                power = None if consumer.is_air_conditioner else consumer.nominal_power_w
             readings[consumer.id] = LoadReading(
                 power_w=power,
                 internal_temp_c=_float_state(self.hass, consumer.internal_probe),

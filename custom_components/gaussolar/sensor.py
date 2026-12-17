@@ -93,7 +93,8 @@ ENERGY_UPDATE = timedelta(minutes=5)
 class ConsumerEnergySensor(ConsumerEntity, RestoreSensor):
     """Estimated energy of a consumer without a meter of its own.
 
-    Nominal power times the time its relay is on. Only for the energy
+    Nominal power (an air conditioner: half its maximum) times the time its
+    relay is on. Only for the energy
     dashboard; a real meter, when there is one, is used instead.
     """
 
@@ -121,7 +122,7 @@ class ConsumerEnergySensor(ConsumerEntity, RestoreSensor):
         now = dt_util.utcnow()
         if self._on and self._since is not None:
             hours = (now - self._since).total_seconds() / 3600
-            self._total_kwh += self.consumer.nominal_power_w * hours / 1000
+            self._total_kwh += self.consumer.expected_power_w * hours / 1000
         self._since = now
 
     @callback

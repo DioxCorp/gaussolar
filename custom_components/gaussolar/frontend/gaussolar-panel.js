@@ -89,6 +89,7 @@ const TEXT = {
       handover_delay_min: ["Espera en un relevo", "min", "Cuando un consumidor termina por sí solo, el siguiente solo espera esto."],
       stop_delay_min: ["Corte por falta de producción", "min", "Minutos seguidos sin producción suficiente antes de apagar el último que entró."],
       start_dip_tolerance_min: ["Tolerancia a bajadas", "min", "Una bajada de producción de esta duración o menos no reinicia la espera."],
+      compressor_rest_min: ["Pausa del compresor", "min", "Aires acondicionados: cuando se apagan todas las unidades de un compresor, ninguna vuelve a encenderse hasta pasado este tiempo."],
       base_load_w: ["Consumo base", "W", "Lo que gasta la casa sin contar los consumidores de GausSolar."],
       start_margin: ["Margen de arranque", "×", "Para encender, el excedente debe cubrir la potencia del consumidor multiplicada por este número, además de lo ya encendido."],
     },
@@ -188,6 +189,7 @@ const TEXT = {
       handover_delay_min: ["Wait on a handover", "min", "When a consumer finishes on its own, the next one only waits this long."],
       stop_delay_min: ["Cut for low production", "min", "Minutes in a row without enough production before the last one started is switched off."],
       start_dip_tolerance_min: ["Dip tolerance", "min", "A production dip this long or shorter does not restart the wait."],
+      compressor_rest_min: ["Compressor rest", "min", "Air conditioners: once every unit of a compressor is off, none starts again before this time."],
       base_load_w: ["Base load", "W", "What the house uses, not counting GausSolar's consumers."],
       start_margin: ["Start margin", "×", "To start, the surplus must cover the consumer's power multiplied by this number, on top of what is already on."],
     },
@@ -711,7 +713,8 @@ class GausSolarPanel extends HTMLElement {
           field("start_delay_min", 0.5),
           field("handover_delay_min", 0.5),
           field("stop_delay_min", 0.5),
-          field("start_dip_tolerance_min", 0.5)
+          field("start_dip_tolerance_min", 0.5),
+          field("compressor_rest_min", 0.5)
         )
       )
     );

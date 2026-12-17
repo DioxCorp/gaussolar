@@ -45,6 +45,16 @@ KINDS = (KIND_RESISTIVE_LOAD, KIND_STORAGE_HEATER, KIND_AIR_CONDITIONER)
 # presets are left as the user set them.
 AC_MODES = ("heat", "cool")
 DEFAULT_AC_MODE = "heat"
+# A single air conditioner has a compressor (outdoor unit) of its own; the
+# indoor units of a multisplit share one. Units of a multisplit with the
+# same meter (or none) are taken to share the same compressor.
+CONF_AC_SYSTEM = "ac_system"
+AC_SINGLE = "single"
+AC_MULTISPLIT = "multisplit"
+AC_SYSTEMS = (AC_SINGLE, AC_MULTISPLIT)
+# An air conditioner's nominal power is its maximum; past the start-up it
+# usually draws about half of it (what GausSolar reserves for it).
+AC_RUNNING_SHARE = 0.5
 
 # Not asked at setup; stored with these defaults and changed in the panel.
 DEFAULT_CUTOFF_PCT = 10

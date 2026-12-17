@@ -103,18 +103,20 @@
           }
         },
         "appliance_ac": {
-          "title": "Termostato, medidor y potencia",
-          "description": "Datos de «{name}». Se proponen el termostato y el medidor del aire; puedes cambiarlos.",
+          "title": "Termostato, tipo, consumo y medidor",
+          "description": "Datos de «{name}». Se propone el termostato del aire; el medidor lo eliges tú.",
           "data": {
             "switch": "Termostato del aire",
+            "ac_system": "Tipo de aire",
+            "nominal_power_w": "Consumo máximo",
             "power_sensor": "Medidor de consumo",
-            "nominal_power_w": "Potencia nominal",
             "energy_parent": "Incluido en (Energía)"
           },
           "data_description": {
             "switch": "El termostato (entidad climate) del aire. GausSolar lo pone en Frío o Calor para encenderlo y en Apagado para apagarlo; la consigna, el ventilador y los presets los dejas tú. Cada termostato solo puede pertenecer a un consumidor.",
-            "power_sensor": "Recomendable, para ver su consumo y su energía. En un aire no se aplica la regla de 1/10: al llegar a su consigna sigue encendido y mantiene la temperatura.",
-            "nominal_power_w": "Potencia que reserva GausSolar al encenderlo, en W (mínimo 500 W). Usa la potencia habitual del aire trabajando, no el pico de arranque.",
+            "ac_system": "Individual: una unidad exterior para este aire. Multisplit: varias unidades interiores en una misma exterior (con el mismo medidor, o sin medidor). Cuando se apagan todas las unidades de un compresor, ninguna vuelve a encenderse hasta pasada la pausa del compresor (Ajustes).",
+            "nominal_power_w": "El consumo máximo admisible de esta unidad, en W (mínimo 500 W); en un multisplit, el de la unidad interior. Pasado el arranque, un aire suele gastar la mitad: eso es lo que GausSolar reserva al encenderlo.",
+            "power_sensor": "Opcional: cualquier medidor de potencia, aunque sea de otro dispositivo (por ejemplo una pinza Shelly en la unidad exterior). Las unidades de un multisplit eligen el mismo. Pasados 5 minutos sin encender ni apagar ninguna, GausSolar se fía de lo que mide en vez de lo reservado. En un aire no se aplica la regla de 1/10.",
             "energy_parent": "Opcional, y casi siempre vacío. Solo si otro medidor más grande ya mide este consumidor junto con otros y ese medidor está en Energía → Dispositivos individuales."
           }
         },
@@ -189,6 +191,12 @@
       "options": {
         "none": "No tiene sonda interna",
         "refresh": "🔄 Volver a leer las temperaturas"
+      }
+    },
+    "ac_system": {
+      "options": {
+        "single": "Individual",
+        "multisplit": "Multisplit"
       }
     }
   },

@@ -6,6 +6,9 @@ is enabled here. A consumer without a meter of its own (none, or one
 shared with other consumers) gets an estimated counter: nominal power
 times the time its relay is on (see sensor.ConsumerEnergySensor).
 
+The indoor units of a multisplit share one meter (a clamp on the outdoor
+unit): its counter is added once, for all of them, named after them all.
+
 Only entries added by GausSolar are ever changed or removed; an entry the
 user added, or removed by hand, is left alone. The energy preferences are
 not an API meant for integrations: any failure is logged and skipped.
@@ -24,7 +27,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN
+from .const import AC_MULTISPLIT, DOMAIN
 
 if TYPE_CHECKING:
     from .manager import Consumer, GausSolarManager
@@ -87,14 +90,32 @@ def find_counter(hass: HomeAssistant, power_sensor: str) -> er.RegistryEntry | N
 
 
 def _shared_meters(manager: GausSolarManager) -> set[str]:
+    """Meters shared by several consumers, other than a multisplit's."""
     count = Counter(c.power_sensor for c in manager.consumers if c.power_sensor)
-    return {sensor for sensor, n in count.items() if n > 1}
+    return {
+        sensor
+        for sensor, n in count.items()
+        if n > 1 and not _is_multisplit_meter(manager, sensor)
+    }
+
+
+def _sharing(manager: GausSolarManager, power_sensor: str) -> list[Consumer]:
+    return [c for c in manager.consumers if c.power_sensor == power_sensor]
+
+
+def _is_multisplit_meter(manager: GausSolarManager, power_sensor: str) -> bool:
+    """Only the units of one multisplit use it."""
+    return all(
+        c.is_air_conditioner and c.ac_system == AC_MULTISPLIT
+        for c in _sharing(manager, power_sensor)
+    )
 
 
 def meter_counter(
     hass: HomeAssistant, manager: GausSolarManager, consumer: Consumer
 ) -> er.RegistryEntry | None:
-    """The consumer's own kWh counter, or None if it needs an estimate."""
+    """The consumer's kWh counter (a multisplit's: shared by its units), or
+    None if it needs an estimate."""
     if not consumer.power_sensor or consumer.power_sensor in _shared_meters(manager):
         return None
     counter = find_counter(hass, consumer.power_sensor)
@@ -117,12 +138,22 @@ def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
 
 
 def _wanted(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, dict[str, Any]]:
-    """Per consumer: the entry GausSolar wants in the energy dashboard."""
+    """Per consumer (or multisplit): the entry GausSolar wants in the
+    energy dashboard."""
     registry = er.async_get(hass)
     wanted: dict[str, dict[str, Any]] = {}
     for consumer in manager.consumers:
         counter = meter_counter(hass, manager, consumer)
         rate = None
+        key, name, parent = consumer.id, consumer.name, consumer.energy_parent
+        if counter is not None and consumer.power_sensor:
+            units = _sharing(manager, consumer.power_sensor)
+            if len(units) > 1:
+                if units[0] is not consumer:
+                    continue  # Added once, with the first unit.
+                key = f"{AC_MULTISPLIT}:{consumer.power_sensor}"
+                name = " + ".join(unit.name for unit in units)
+                parent = next((u.energy_parent for u in units if u.energy_parent), None)
         if counter is not None:
             if counter.disabled_by is not None:
                 registry.async_update_entity(counter.entity_id, disabled_by=None)
@@ -139,11 +170,11 @@ def _wanted(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, dict[st
             )
             if stat is None:
                 continue
-        wanted[consumer.id] = {
+        wanted[key] = {
             "stat": stat,
             "rate": rate,
-            "name": consumer.name,
-            "parent": consumer.energy_parent,
+            "name": name,
+            "parent": parent,
         }
     return wanted
 
