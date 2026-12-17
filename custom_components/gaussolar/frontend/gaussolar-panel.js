@@ -325,10 +325,12 @@ li .chip { width: 104px; justify-content: center; padding: 0 8px; flex: none; } 
 .legend { padding: 16px 18px; }
 .legend .label { font-size: 13px; color: var(--gs-muted); margin-bottom: 10px; }
 .legend .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--gs-border); }
-.tab { height: 44px; padding: 0 18px; border: none; background: transparent; color: var(--gs-muted); font-size: 15px; font-weight: 500; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; }
-.tab[aria-selected="true"] { color: var(--gs-primary); border-bottom-color: var(--gs-primary); }
-.tab:focus-visible { outline: 2px solid var(--gs-primary); outline-offset: -2px; }
+.tabs { display: flex; align-self: stretch; margin-left: 24px; overflow-x: auto; scrollbar-width: none; }
+.tab { height: 100%; padding: 0 16px; border: none; background: transparent; color: inherit; opacity: 0.7; font: inherit; font-size: 14px; font-weight: 500; letter-spacing: 0.02em; cursor: pointer; border-bottom: 2px solid transparent; border-top: 2px solid transparent; white-space: nowrap; }
+.tab:hover { opacity: 1; }
+.tab[aria-selected="true"] { opacity: 1; color: var(--gs-primary); border-bottom-color: var(--gs-primary); }
+.tab:focus-visible { outline: 2px solid var(--gs-primary); outline-offset: -4px; }
+@media (max-width: 560px) { .toolbar .name { display: none; } .tabs { margin-left: 8px; } .tab { padding: 0 12px; } }
 .settings { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
 .settings h2 { margin: 0; font-size: 17px; font-weight: 500; }
 .settings .text { font-size: 13px; color: var(--gs-muted); margin: 0; line-height: 1.4; }
@@ -360,6 +362,12 @@ function el(tag, attrs = {}, ...children) {
     if (child != null) node.append(child);
   }
   return node;
+}
+
+// The view an address shows: /gaussolar/settings is "Ajustes".
+function tabOfRoute(route) {
+  const first = ((route && route.path) || "").replace(/^\//, "").split("/")[0];
+  return first === "settings" ? "settings" : "state";
 }
 
 // The logo follows Home Assistant's light or dark theme.
@@ -416,7 +424,10 @@ class GausSolarPanel extends HTMLElement {
     this._hass = hass;
     if (this._menu) this._menu.hass = hass;
     if (this._logo) this._logo.src = logoUrl(hass);
-    if (first) this._subscribe();
+    if (first) {
+      this._subscribe();
+      if (this._tab === "settings") this._loadSettings();
+    }
   }
 
   set narrow(narrow) {
@@ -449,11 +460,12 @@ class GausSolarPanel extends HTMLElement {
     if (!this.isConnected || this._unsub) return;
     this._unsub = this._hass.connection.subscribeMessage(
       (data) => {
+        const first = !this._data;
         this._data = data;
         this._notLoaded = false;
         // Never redraw in the middle of a drag or while a select is open:
-        // it would cancel it.
-        if (this._dragId || this._picking || this._tab === "settings") this._pending = true;
+        // it would cancel it. In Ajustes only the first snapshot draws.
+        if (this._dragId || this._picking || (this._tab === "settings" && !first)) this._pending = true;
         else if (this._shape !== null && shapeOf(data) === this._shape) this._patch();
         else this._render();
       },
@@ -514,7 +526,10 @@ class GausSolarPanel extends HTMLElement {
       this._menu.hass = this._hass;
       this._menu.narrow = this._narrow;
       this._logo = el("img", { class: "logo", src: logoUrl(this._hass), alt: "" });
-      root.append(el("div", { class: "toolbar" }, this._menu, this._logo, el("span", { class: "name" }, "GausSolar")));
+      // The two views ("Estado", "Ajustes") are tabs in the toolbar, like
+      // the views of a dashboard.
+      this._tabBar = this._tabs(t);
+      root.append(el("div", { class: "toolbar" }, this._menu, this._logo, el("span", { class: "name" }, "GausSolar"), this._tabBar));
       this._main = el("main");
       root.append(this._main);
     }
@@ -525,7 +540,7 @@ class GausSolarPanel extends HTMLElement {
       main.append(el("div", { class: "message" }, this._notLoaded ? t.notLoaded : ""));
       return;
     }
-    main.append(this._tabs(t));
+    for (const tab of this._tabBar.children) tab.setAttribute("aria-selected", String(tab.dataset.tab === this._tab));
     if (this._tab === "settings") {
       this._shape = null;
       main.append(this._settingsView(t));
@@ -615,11 +630,28 @@ class GausSolarPanel extends HTMLElement {
           class: "tab",
           role: "tab",
           "aria-selected": String(this._tab === key),
-          onclick: () => this._showTab(key),
+          "data-tab": key,
+          onclick: () => this._openTab(key),
         },
         label
       );
     return el("nav", { class: "tabs", role: "tablist" }, tab("state", t.tabState), tab("settings", t.tabSettings));
+  }
+
+  // Each view has its own address (/gaussolar and /gaussolar/settings), so
+  // the back button and a reload keep the view.
+  set route(route) {
+    this._route = route;
+    if (this._hass) this._showTab(tabOfRoute(route));
+    else this._tab = tabOfRoute(route);
+  }
+
+  _openTab(key) {
+    this._showTab(key);
+    if (this._route && this._route.prefix) {
+      const path = this._route.prefix + (key === "settings" ? "/settings" : "");
+      if (location.pathname !== path) this._navigate(path);
+    }
   }
 
   _showTab(key) {
@@ -991,6 +1023,7 @@ class GausSolarPanel extends HTMLElement {
   }
 
   _navigate(path) {
+    // Home Assistant's router listens for this event.
     history.pushState(null, "", path);
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
