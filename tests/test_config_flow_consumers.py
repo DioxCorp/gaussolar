@@ -547,3 +547,63 @@ async def test_measure_when_editing_uses_the_stored_relay_and_meter(
     )
     assert result["step_id"] == "appliance_measured"
     assert suggested(result, CONF_NOMINAL_POWER_W) == 1600
+
+
+# -- air conditioners ----------------------------------------------------------
+
+
+def add_ac_device(hass: HomeAssistant) -> str:
+    """A Midea-like Wi-Fi dongle: thermostat and power meter, no relay."""
+    vendor = MockConfigEntry(domain="vendor")
+    vendor.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=vendor.entry_id, identifiers={("vendor", "ac")}, name="ac"
+    )
+    registry = er.async_get(hass)
+    registry.async_get_or_create(
+        "climate", "vendor", "ac_climate", suggested_object_id="split", device_id=device.id
+    )
+    hass.states.async_set("climate.split", "off", {"hvac_modes": ["off", "cool", "heat"]})
+    registry.async_get_or_create(
+        "sensor", "vendor", "ac_power", suggested_object_id="split_power",
+        device_id=device.id, original_device_class="power", unit_of_measurement="W",
+    )
+    hass.states.async_set(
+        "sensor.split_power", "0", {"device_class": "power", "unit_of_measurement": "W"}
+    )
+    return device.id
+
+
+async def test_air_conditioner_asks_for_its_thermostat(hass, entry, devices):
+    device_id = add_ac_device(hass)
+    result = await start(hass, entry, "air_conditioner", "Split", device_id)
+    assert result["step_id"] == "appliance_ac"
+    assert suggested(result, CONF_SWITCH) == "climate.split"
+    assert suggested(result, CONF_POWER_SENSOR) == "sensor.split_power"
+
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "climate.split", CONF_POWER_SENSOR: "sensor.split_power", CONF_NOMINAL_POWER_W: 1000},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert consumers(entry)["Split"] == {
+        CONF_KIND: "air_conditioner",
+        CONF_DEVICE: device_id,
+        CONF_SWITCH: "climate.split",
+        CONF_POWER_SENSOR: "sensor.split_power",
+        CONF_NOMINAL_POWER_W: 1000.0,
+        CONF_CUTOFF_PCT: 10.0,
+    }
+
+
+async def test_air_conditioner_is_never_measured(hass, entry, devices):
+    device_id = add_ac_device(hass)
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_CONSUMER),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    result = await step(
+        hass, result,
+        {CONF_KIND: "air_conditioner", CONF_NAME: "Split", CONF_DEVICE: device_id, CONF_MEASURE: True},
+    )
+    assert result["step_id"] == "appliance_ac"  # straight to the form, no relay switched

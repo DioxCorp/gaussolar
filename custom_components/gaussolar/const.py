@@ -33,10 +33,18 @@ CONF_MEASURE = "measure"
 
 # A resistive load (water heater, plain radiator) is only switched and
 # metered; a storage heater also has an internal probe, so it can be
-# tempered. Air conditioners come in a later phase.
+# tempered. An air conditioner is driven through its own thermostat
+# (a climate entity) instead of a relay.
 KIND_RESISTIVE_LOAD = "resistive_load"
 KIND_STORAGE_HEATER = "storage_heater"
-KINDS = (KIND_RESISTIVE_LOAD, KIND_STORAGE_HEATER)
+KIND_AIR_CONDITIONER = "air_conditioner"
+KINDS = (KIND_RESISTIVE_LOAD, KIND_STORAGE_HEATER, KIND_AIR_CONDITIONER)
+
+# Air conditioners: the mode GausSolar switches them on in (chosen in the
+# panel); off is always the thermostat's "off" mode. Its setpoint, fan and
+# presets are left as the user set them.
+AC_MODES = ("heat", "cool")
+DEFAULT_AC_MODE = "heat"
 
 # Not asked at setup; stored with these defaults and changed in the panel.
 DEFAULT_CUTOFF_PCT = 10

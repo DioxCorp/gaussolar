@@ -38,6 +38,8 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
     STATE_OFF,
     STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
 )
 from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -67,6 +69,9 @@ from .const import (
     DEFAULT_CUTOFF_PCT,
     DEFAULT_MAX_ROOM_TEMP_C,
     DOMAIN,
+    AC_MODES,
+    DEFAULT_AC_MODE,
+    KIND_AIR_CONDITIONER,
     KIND_RESISTIVE_LOAD,
     KIND_STORAGE_HEATER,
     SUBENTRY_CONSUMER,
@@ -145,6 +150,8 @@ class Consumer:
     def __init__(self, subentry_id: str, title: str, data: dict[str, Any]) -> None:
         self.id = subentry_id
         self.name = title
+        # What switches it: a relay (switch), or for an air conditioner its
+        # thermostat (climate).
         self.switch: str = data[CONF_SWITCH]
         self.power_sensor: str | None = data.get(CONF_POWER_SENSOR)
         self.internal_probe: str | None = data.get(CONF_INTERNAL_TEMP_SENSOR)
@@ -179,6 +186,10 @@ class Consumer:
         return self.kind == KIND_STORAGE_HEATER
 
     @property
+    def is_air_conditioner(self) -> bool:
+        return self.kind == KIND_AIR_CONDITIONER
+
+    @property
     def can_temper(self) -> bool:
         """Templar needs a storage heater with an internal probe."""
         return self.is_storage_heater and self.internal_probe is not None
@@ -205,6 +216,9 @@ class GausSolarManager:
         # Templar range (a TEMPER_RANGE_IDS slot) per storage heater; not
         # listed = Charge. Chosen in the panel, kept until changed.
         self.purposes: dict[str, str] = {}
+        # Mode each air conditioner is switched on in ("heat" or "cool"),
+        # chosen in the panel; not listed = DEFAULT_AC_MODE.
+        self.ac_modes: dict[str, str] = {}
         self.engine = self._new_engine()
         # Stopped until the user switches it to Automatic (also when new).
         self.automatic = DEFAULT_AUTOMATIC
@@ -241,7 +255,11 @@ class GausSolarManager:
                     load_id=c.id,
                     nominal_power_w=c.nominal_power_w,
                     priority=n,
-                    has_power_meter=c.power_sensor is not None,
+                    # An air conditioner keeps its temperature by itself: its
+                    # low draw at the setpoint is not "finished" (no 1/10).
+                    has_power_meter=(
+                        c.power_sensor is not None and not c.is_air_conditioner
+                    ),
                     cutoff_ratio=c.cutoff_ratio,
                     **self._purpose_kwargs(c),
                 )
@@ -370,6 +388,9 @@ class GausSolarManager:
         }
         if self.purposes:
             self.engine = self._new_engine()
+        self.ac_modes = {
+            k: v for k, v in saved.get("ac_modes", {}).items() if k in ids and v in AC_MODES
+        }
         saved_order = [i for i in saved.get("order", []) if i in ids]
         if saved_order:
             rest = [c.id for c in self.consumers if c.id not in saved_order]
@@ -426,6 +447,7 @@ class GausSolarManager:
                 ),
                 "targets": dict(sorted(self.targets.items())),
                 "purposes": dict(sorted(self.purposes.items())),
+                "ac_modes": dict(sorted(self.ac_modes.items())),
                 "order": list(self.engine.priority_order),
                 "automatic": self.automatic,
                 # For a reload of the configuration (see _keep_running).
@@ -457,21 +479,23 @@ class GausSolarManager:
         old, new = event.data.get("old_state"), event.data.get("new_state")
         if consumer is None or old is None or new is None or entity_id in self._held:
             return
-        if new.state not in (STATE_ON, STATE_OFF) or old.state not in (STATE_ON, STATE_OFF):
+        old_state = _on_off(consumer, old.state)
+        new_state = _on_off(consumer, new.state)
+        if new_state not in (STATE_ON, STATE_OFF) or old_state not in (STATE_ON, STATE_OFF):
             return
-        if new.state == old.state:
+        if new_state == old_state:
             return
         now = dt_util.now()
-        ordered_at = self._ordered.get(consumer.id, {}).get(new.state)
+        ordered_at = self._ordered.get(consumer.id, {}).get(new_state)
         if ordered_at is not None and now - ordered_at < OWN_ORDER_WINDOW:
             return
         _LOGGER.info(
-            "%s: relay %s switched %s from outside GausSolar", consumer.name, consumer.switch, new.state
+            "%s: relay %s switched %s from outside GausSolar", consumer.name, consumer.switch, new_state
         )
-        self._log_event(now, consumer, f"outside_{new.state}")
+        self._log_event(now, consumer, f"outside_{new_state}")
         if self.automatic:
             # Taken as the user's choice: ON -> Forced, OFF -> Automatic.
-            self.engine.switched_from_outside(consumer.id, new.state == STATE_ON)
+            self.engine.switched_from_outside(consumer.id, new_state == STATE_ON)
 
     @callback
     def _on_heartbeat(self, now: datetime) -> None:
@@ -561,8 +585,9 @@ class GausSolarManager:
         return next(c for c in self.consumers if c.id == load_id)
 
     def _relay_state(self, consumer: Consumer) -> str | None:
+        """STATE_ON / STATE_OFF, or another state (unavailable) or None."""
         state = self.hass.states.get(consumer.switch)
-        return state.state if state else None
+        return _on_off(consumer, state.state) if state else None
 
     def _send(self, command: Command, now: datetime) -> None:
         consumer = self._consumer(command.load_id)
@@ -602,6 +627,16 @@ class GausSolarManager:
         state = STATE_ON if service == SERVICE_TURN_ON else STATE_OFF
         self._ordered.setdefault(consumer.id, {})[state] = dt_util.now()
         try:
+            if consumer.is_air_conditioner:
+                # Its thermostat: on in the mode chosen in the panel, or off.
+                hvac_mode = self.ac_mode_of(consumer) if state == STATE_ON else "off"
+                await self.hass.services.async_call(
+                    "climate",
+                    "set_hvac_mode",
+                    {ATTR_ENTITY_ID: consumer.switch, "hvac_mode": hvac_mode},
+                    blocking=True,
+                )
+                return
             await self.hass.services.async_call(
                 "switch", service, {ATTR_ENTITY_ID: consumer.switch}, blocking=True
             )
@@ -708,6 +743,59 @@ class GausSolarManager:
             options=new.options(),
         )
 
+    def room_temperature(self, consumer: Consumer) -> float | None:
+        """Room probe, or for an air conditioner its thermostat's reading."""
+        if consumer.is_air_conditioner:
+            return self.ac_reading(consumer)[0]
+        return _float_state(self.hass, consumer.room_probe)
+
+    def ac_mode_of(self, consumer: Consumer) -> str:
+        """Mode an air conditioner is switched on in ("heat" or "cool")."""
+        return self.ac_modes.get(consumer.id, DEFAULT_AC_MODE)
+
+    def ac_modes_offered(self, consumer: Consumer) -> list[str]:
+        """The AC_MODES its thermostat has (all of them if unknown)."""
+        state = self.hass.states.get(consumer.switch)
+        modes = state.attributes.get("hvac_modes") if state else None
+        if not modes:
+            return list(AC_MODES)
+        return [mode for mode in AC_MODES if mode in modes]
+
+    def ac_reading(self, consumer: Consumer) -> tuple[float | None, float | None]:
+        """Room temperature and setpoint, from the air conditioner's thermostat."""
+        state = self.hass.states.get(consumer.switch)
+        if state is None:
+            return None, None
+
+        def number(key: str) -> float | None:
+            try:
+                return float(state.attributes.get(key))
+            except (TypeError, ValueError):
+                return None
+
+        return number("current_temperature"), number("temperature")
+
+    @callback
+    def set_ac_mode(self, consumer_id: str, mode: str) -> None:
+        """Heat or Cool for an air conditioner, from the panel.
+
+        Raises ValueError for a consumer that is not an air conditioner or a
+        mode its thermostat does not have. If GausSolar has it on now, the
+        new mode is sent at once (no off/on).
+        """
+        consumer = self._consumer(consumer_id)
+        if not consumer.is_air_conditioner:
+            raise ValueError(f"{consumer.name} is not an air conditioner")
+        if mode not in self.ac_modes_offered(consumer):
+            raise ValueError(f"{consumer.name} has no mode {mode}")
+        self.ac_modes[consumer_id] = mode
+        _LOGGER.info("%s: air conditioner mode %s", consumer.name, mode)
+        if self.automatic and consumer_id in self.engine.relays_on:
+            if self._relay_state(consumer) == STATE_ON:
+                self.hass.async_create_task(self._call(consumer, SERVICE_TURN_ON))
+        self.hass.async_create_task(self._save())
+        self._notify()
+
     def _apply_order(self, order: list[str]) -> None:
         self.engine.reorder(order)
         by_id = {c.id: c for c in self.consumers}
@@ -798,7 +886,7 @@ class GausSolarManager:
                 mode=self.mode_of(consumer.id).value,
                 power_w=self.power(consumer),
                 internal_c=_float_state(self.hass, consumer.internal_probe),
-                room_c=_float_state(self.hass, consumer.room_probe),
+                room_c=self.room_temperature(consumer),
             )
 
 
@@ -814,3 +902,11 @@ def _load_settings(entry: ConfigEntry) -> Settings:
     except SettingsError as err:
         _LOGGER.warning("Invalid stored setting, using the defaults: %s", err)
         return base
+
+
+def _on_off(consumer: Consumer, state: str) -> str:
+    """A relay's state as is; an air conditioner's thermostat is ON in any
+    mode but "off" (unavailable and unknown stay as they are)."""
+    if not consumer.is_air_conditioner or state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return state
+    return STATE_OFF if state == "off" else STATE_ON

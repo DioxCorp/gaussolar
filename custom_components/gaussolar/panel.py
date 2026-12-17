@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN
+from .const import AC_MODES, DOMAIN
 from .engine import Mode
 from .manager import SIGNAL_UPDATE, GausSolarManager
 from .settings import TEMPER_RANGE_IDS, Settings, SettingsError
@@ -41,6 +41,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_reorder)
     websocket_api.async_register_command(hass, ws_set_purpose)
     websocket_api.async_register_command(hass, ws_set_mode)
+    websocket_api.async_register_command(hass, ws_set_ac_mode)
     websocket_api.async_register_command(hass, ws_set_automatic)
     websocket_api.async_register_command(hass, ws_log_days)
     websocket_api.async_register_command(hass, ws_log_day)
@@ -96,6 +97,17 @@ def _manager(hass: HomeAssistant) -> GausSolarManager | None:
     return None
 
 
+def _ac_fields(manager: GausSolarManager, consumer) -> dict[str, Any]:
+    """Air conditioners: the mode GausSolar uses, the ones it can, setpoint."""
+    if not consumer.is_air_conditioner:
+        return {}
+    return {
+        "ac_mode": manager.ac_mode_of(consumer),
+        "ac_modes": manager.ac_modes_offered(consumer),
+        "target_temp_c": manager.ac_reading(consumer)[1],
+    }
+
+
 def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
     """Everything the panel shows, consumers in priority order."""
     engine = manager.engine
@@ -115,10 +127,11 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
                 "wanted_on": manager.relay_wanted_on(consumer.id),
                 "nominal_power_w": consumer.nominal_power_w,
                 "power_w": manager.power(consumer),
-                "room_temp_c": manager.temperature(consumer.room_probe),
+                "room_temp_c": manager.room_temperature(consumer),
                 "internal_temp_c": manager.temperature(consumer.internal_probe),
                 "can_temper": consumer.can_temper,
                 "temper_range": manager.temper_range_of(consumer),
+                **_ac_fields(manager, consumer),
             }
         )
     return {
@@ -368,3 +381,31 @@ def ws_settings_set(
         connection.send_error(msg["id"], "invalid_setting", str(err))
         return
     connection.send_result(msg["id"], {"changed": changed})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_ac_mode",
+        vol.Required("consumer_id"): str,
+        vol.Required("ac_mode"): vol.In(list(AC_MODES)),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_set_ac_mode(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Heat or Cool: the mode GausSolar switches an air conditioner on in."""
+    manager = _manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "GausSolar is not running")
+        return
+    if msg["consumer_id"] not in {c.id for c in manager.consumers}:
+        connection.send_error(msg["id"], "not_found", "Unknown consumer")
+        return
+    try:
+        manager.set_ac_mode(msg["consumer_id"], msg["ac_mode"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_ac_mode", str(err))
+        return
+    connection.send_result(msg["id"])
