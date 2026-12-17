@@ -50,6 +50,7 @@ from .const import (
     DEFAULT_CUTOFF_PCT,
     DEFAULT_MAX_ROOM_TEMP_C,
     DOMAIN,
+    KIND_AIR_CONDITIONER,
     KIND_STORAGE_HEATER,
     KINDS,
     MAX_BASE_LOAD_W,
@@ -257,7 +258,8 @@ def _round_up(watts: float) -> int:
 
 
 class ConsumerSubentryFlow(ConfigSubentryFlow):
-    """Add or edit one consumer: a resistive load or a storage heater."""
+    """Add or edit one consumer: a resistive load, a storage heater or an
+    air conditioner (switched through its thermostat, a climate entity)."""
 
     def __init__(self) -> None:
         self._data: dict[str, Any] = {}
@@ -295,6 +297,11 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
 
     def _same_device(self) -> bool:
         return self._previous.get(CONF_DEVICE) == self._data[CONF_DEVICE]
+
+    @property
+    def _control_domain(self) -> str:
+        """What switches it: a relay, or an air conditioner's thermostat."""
+        return "climate" if self._data.get(CONF_KIND) == KIND_AIR_CONDITIONER else "switch"
 
     # -- step 1: type, name, area, device ---------------------------------
 
@@ -337,6 +344,10 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                     self._data[CONF_AREA] = user_input[CONF_AREA]
                 self._appliance_input = {}
                 self._measured = None
+                if self._data[CONF_KIND] == KIND_AIR_CONDITIONER:
+                    # Not measured: an air conditioner takes minutes to reach
+                    # its real power.
+                    return await self.async_step_appliance_ac()
                 if measure:
                     return await self._start_measure()
                 return await self.async_step_appliance()
@@ -353,7 +364,10 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 vol.Optional(CONF_AREA): selector.AreaSelector(),
                 vol.Required(CONF_DEVICE): selector.DeviceSelector(
                     selector.DeviceSelectorConfig(
-                        entity=selector.EntityFilterSelectorConfig(domain="switch")
+                        entity=[
+                            selector.EntityFilterSelectorConfig(domain="switch"),
+                            selector.EntityFilterSelectorConfig(domain="climate"),
+                        ]
                     )
                 ),
                 vol.Optional(CONF_MEASURE, default=False): selector.BooleanSelector(),
@@ -376,7 +390,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
         taken = self._used_by_others(CONF_SWITCH)
         suggested: dict[str, Any] = {}
         switches = [
-            e for e in _device_sensors(self.hass, device, "switch", None)
+            e for e in _device_sensors(self.hass, device, self._control_domain, None)
             if e not in taken
         ]
         if switches:
@@ -395,6 +409,12 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         return await self._step_appliance("appliance", user_input)
+
+    async def async_step_appliance_ac(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The same form for an air conditioner: its thermostat, not a relay."""
+        return await self._step_appliance("appliance_ac", user_input)
 
     async def async_step_appliance_measured(
         self, user_input: dict[str, Any] | None = None
@@ -417,6 +437,8 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 er.async_get(self.hass).async_get(switch) is None
             ):
                 errors[CONF_SWITCH] = "entity_not_found"
+            elif switch.split(".")[0] != self._control_domain:
+                errors[CONF_SWITCH] = "wrong_control"
             elif switch in taken:
                 errors[CONF_SWITCH] = "switch_in_use"
             meter = user_input.get(CONF_POWER_SENSOR)
@@ -457,7 +479,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             {
                 vol.Required(CONF_SWITCH): selector.EntitySelector(
                     selector.EntitySelectorConfig(
-                        domain="switch", exclude_entities=sorted(taken)
+                        domain=self._control_domain, exclude_entities=sorted(taken)
                     )
                 ),
                 vol.Optional(CONF_POWER_SENSOR): selector.EntitySelector(

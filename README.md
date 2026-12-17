@@ -7,7 +7,7 @@
 
 # GausSolar
 
-Solar surplus load manager for Home Assistant: storage heaters, simple radiators and water heaters, switched on and off by PV production, base consumption, battery state of charge and a priority order. Air conditioning comes later.
+Solar surplus load manager for Home Assistant: storage heaters, simple radiators, water heaters and air conditioners, switched on and off by PV production, base consumption, battery state of charge and a priority order.
 
 > **Status: beta (0.3.0b1).** Try it first in a test installation. A new installation starts **Stopped**: it touches no relay until you switch it to Automatic.
 
@@ -46,6 +46,7 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 - **Stopped** (default on a new installation, and the red **Stop automation** button): every relay is switched off once, then GausSolar only watches and logs what it would do. You can switch loads by hand.
 - **Automatic**: GausSolar switches the loads with the surplus. Loads switched on by hand become Forced.
 - **Thermostat per storage heater** in its room (Auto / Heat = Forced / Off) and a **mode selector** for other loads. Forced and Off go back to Auto at 06:00 (except Forced + Templar, which keeps running).
+- **Air conditioners** are switched through their own thermostat (a `climate` entity, e.g. an ESPHome Wi-Fi module): on in Heat or Cool as chosen in the panel, off with Off. Setpoint, fan and presets are left as you set them; at its setpoint it stays on (no 1/10 rule).
 - **Settings** tab in the panel: start wait, handover wait, cut delay, dip tolerance, base load, start margin, battery tiers and the temperatures of the three Templar ranges, each with its default.
 - **Purpose** per storage heater with an internal probe, in the panel: Charge (until its own thermostat cuts) or Templar 30–60 / 60–90 / 90–120 °C. In Forced, Templar works as a thermostat on the internal probe, with or without sun.
 - **Energy dashboard**: each consumer is added to Energy → Individual devices, using its meter's kWh counter (enabled if the meter ships it disabled) or an estimate.

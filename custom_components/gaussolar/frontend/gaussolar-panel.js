@@ -45,6 +45,12 @@ const TEXT = {
     saveError: "No se pudo guardar el orden",
     resistive_load: "Carga resistiva",
     storage_heater: "Acumulador",
+    air_conditioner: "Aire acondicionado",
+    acModes: { heat: "Calor", cool: "Frío" },
+    acMode: "Modo del aire",
+    acModeError: "No se pudo cambiar el modo del aire",
+    acRunning: { heat: "Calentando", cool: "Enfriando" },
+    setpoint: "consigna",
     room: "hab.",
     internal: "int.",
     purpose: "Finalidad",
@@ -138,6 +144,12 @@ const TEXT = {
     saveError: "Could not save the order",
     resistive_load: "Resistive load",
     storage_heater: "Storage heater",
+    air_conditioner: "Air conditioner",
+    acModes: { heat: "Heat", cool: "Cool" },
+    acMode: "Air conditioner mode",
+    acModeError: "Could not change the air conditioner mode",
+    acRunning: { heat: "Heating", cool: "Cooling" },
+    setpoint: "setpoint",
     room: "room",
     internal: "int.",
     purpose: "Purpose",
@@ -354,9 +366,9 @@ function logoUrl(hass) {
   return "/gaussolar_static/logo-" + (dark ? "dark" : "light") + ".svg";
 }
 
-function chip(state, t) {
+function chip(state, t, label) {
   const color = STATE_COLORS[state] || STATE_COLORS.off;
-  const node = el("span", { class: "chip" }, t.states[state] || state);
+  const node = el("span", { class: "chip" }, label || t.states[state] || state);
   node.style.color = color;
   node.style.background = color + "26";
   node.style.border = "1px solid " + color + "66";
@@ -375,7 +387,7 @@ function degrees(value) {
 // this stays the same, only those numbers are written into the page (no
 // redraw, so nothing flickers: the toolbar badge, the row under the mouse).
 const LIVE_KEYS = ["production_w", "committed_power_w", "battery_pct"];
-const LIVE_CONSUMER_KEYS = ["power_w", "room_temp_c", "internal_temp_c", "relay_on", "wanted_on"];
+const LIVE_CONSUMER_KEYS = ["power_w", "room_temp_c", "internal_temp_c", "target_temp_c", "relay_on", "wanted_on"];
 function shapeOf(data) {
   if (!data) return null;
   const strip = (obj, keys) => Object.fromEntries(Object.entries(obj).filter(([k]) => !keys.includes(k)));
@@ -1017,10 +1029,40 @@ class GausSolarPanel extends HTMLElement {
     return select;
   }
 
+  _acModeSelect(c, t) {
+    // Heat or Cool: the mode GausSolar switches the air conditioner on in.
+    const select = el("select", { class: "purpose", "aria-label": t.acMode + " " + c.name });
+    for (const mode of c.ac_modes || []) select.append(el("option", { value: mode }, t.acModes[mode] || mode));
+    select.value = c.ac_mode;
+    const done = () => {
+      this._picking = false;
+      if (this._pending) {
+        this._pending = false;
+        this._render();
+      }
+    };
+    select.addEventListener("focus", () => (this._picking = true));
+    select.addEventListener("blur", done);
+    select.addEventListener("change", async () => {
+      try {
+        await this._hass.connection.sendMessagePromise({ type: "gaussolar/set_ac_mode", consumer_id: c.id, ac_mode: select.value });
+        this._error = null;
+      } catch (err) {
+        this._error = t.acModeError + (err && err.message ? ": " + err.message : "");
+        this._pending = true;
+      }
+      select.blur();
+      done();
+    });
+    return select;
+  }
+
   _stateButton(c, t, getRow) {
     // The state chip; in Automatic it also opens the mode menu (Automatic,
     // Forced, Off), the same as the thermostat or the mode selector.
-    const badge = chip(c.state, t);
+    // An air conditioner running says what it does: Heating or Cooling.
+    const running = c.kind === "air_conditioner" && c.state === "charging" ? t.acRunning[c.ac_mode] : null;
+    const badge = chip(c.state, t, running);
     if (!this._data || !this._data.automatic) return badge;
     badge.append(el("span", { class: "caret", "aria-hidden": "true" }, "▾"));
     const button = el("button", { type: "button", class: "chipbtn", "aria-haspopup": "menu", "aria-label": t.changeMode + " " + c.name }, badge);
@@ -1120,6 +1162,8 @@ class GausSolarPanel extends HTMLElement {
     const room = degrees(c.room_temp_c);
     const internal = degrees(c.internal_temp_c);
     if (room) parts.push(room + " " + t.room);
+    const setpoint = degrees(c.target_temp_c);
+    if (c.kind === "air_conditioner" && setpoint) parts.push(t.setpoint + " " + setpoint);
     if (internal) parts.push(internal + " " + t.internal);
     if (!parts.length) parts.push(t[c.kind] || c.kind); // a heater without probes
     if (this._data && !this._data.automatic) {
@@ -1144,7 +1188,7 @@ class GausSolarPanel extends HTMLElement {
       handle,
       el("div", { class: "pos" }, String(index + 1)),
       el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail", title: detail, "data-detail": c.id }, detail)),
-      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : null, this._stateButton(c, t, () => row), el("div", { class: "power", "data-power": c.id }, watts(c.power_w)))
+      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : c.kind === "air_conditioner" ? this._acModeSelect(c, t) : null, this._stateButton(c, t, () => row), el("div", { class: "power", "data-power": c.id }, watts(c.power_w)))
     );
     handle.addEventListener("keydown", (ev) => {
       if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
