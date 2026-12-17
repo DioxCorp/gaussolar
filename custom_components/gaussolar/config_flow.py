@@ -30,6 +30,9 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
 from .const import (
+    AC_SINGLE,
+    AC_SYSTEMS,
+    CONF_AC_SYSTEM,
     BATTERY_UNIT,
     CONF_AREA,
     CONF_BASE_LOAD_W,
@@ -299,9 +302,13 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
         return self._previous.get(CONF_DEVICE) == self._data[CONF_DEVICE]
 
     @property
+    def _is_ac(self) -> bool:
+        return self._data.get(CONF_KIND) == KIND_AIR_CONDITIONER
+
+    @property
     def _control_domain(self) -> str:
         """What switches it: a relay, or an air conditioner's thermostat."""
-        return "climate" if self._data.get(CONF_KIND) == KIND_AIR_CONDITIONER else "switch"
+        return "climate" if self._is_ac else "switch"
 
     # -- step 1: type, name, area, device ---------------------------------
 
@@ -395,11 +402,16 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
         ]
         if switches:
             suggested[CONF_SWITCH] = switches[0]
-        meters = _device_sensors(
-            self.hass, device, "sensor", SensorDeviceClass.POWER
-        )
-        if meters:
-            suggested[CONF_POWER_SENSOR] = meters[0]
+        if self._is_ac:
+            # Its meter is rarely on its own device (a clamp on the outdoor
+            # unit, maybe shared by a multisplit): chosen by hand.
+            suggested[CONF_AC_SYSTEM] = self._previous.get(CONF_AC_SYSTEM, AC_SINGLE)
+        else:
+            meters = _device_sensors(
+                self.hass, device, "sensor", SensorDeviceClass.POWER
+            )
+            if meters:
+                suggested[CONF_POWER_SENSOR] = meters[0]
         for key in (CONF_NOMINAL_POWER_W, CONF_ENERGY_PARENT):
             if key in self._previous:
                 suggested[key] = self._previous[key]
@@ -470,18 +482,35 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 )
                 if meter:
                     self._data[CONF_POWER_SENSOR] = meter
+                if self._is_ac:
+                    self._data[CONF_AC_SYSTEM] = user_input.get(
+                        CONF_AC_SYSTEM, AC_SINGLE
+                    )
                 if parent:
                     self._data[CONF_ENERGY_PARENT] = parent
                 if self._data[CONF_KIND] == KIND_STORAGE_HEATER:
                     return await self.async_step_internal_probe()
                 return self._finish()
+        fields: dict[Any, Any] = {
+            vol.Required(CONF_SWITCH): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain=self._control_domain, exclude_entities=sorted(taken)
+                )
+            ),
+        }
+        if self._is_ac:
+            fields[vol.Required(CONF_AC_SYSTEM, default=AC_SINGLE)] = (
+                selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=list(AC_SYSTEMS),
+                        translation_key=CONF_AC_SYSTEM,
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                )
+            )
         schema = vol.Schema(
             {
-                vol.Required(CONF_SWITCH): selector.EntitySelector(
-                    selector.EntitySelectorConfig(
-                        domain=self._control_domain, exclude_entities=sorted(taken)
-                    )
-                ),
+                **fields,
                 vol.Optional(CONF_POWER_SENSOR): selector.EntitySelector(
                     selector.EntitySelectorConfig(
                         domain="sensor", device_class=SensorDeviceClass.POWER

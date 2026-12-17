@@ -34,6 +34,13 @@ DEFAULT_START_DIP_TOLERANCE = timedelta(minutes=1)
 DEFAULT_STOP_DELAY = timedelta(minutes=1)
 DEFAULT_PRODUCTION_UNAVAILABLE_TIMEOUT = timedelta(minutes=5)
 DEFAULT_HANDOVER_DELAY = timedelta(minutes=1)
+# Air conditioners: once every unit of a compressor (outdoor unit) is off,
+# none of them starts again for this long (restarting is what wears it).
+DEFAULT_COMPRESSOR_REST = timedelta(minutes=5)
+# After a unit of a compressor starts or stops, the compressor's meter is
+# not trusted for this long (start-up peak; it keeps running for minutes
+# after an order to stop): the reservations count instead.
+DEFAULT_COMPRESSOR_SETTLE = timedelta(minutes=5)
 # Battery limits: below each threshold (%), at most that many loads ON at
 # once (Forced included). At or above the last threshold there is no limit.
 DEFAULT_BATTERY_LIMITS: tuple[tuple[float, int], ...] = ((40.0, 1), (75.0, 2))
@@ -115,6 +122,8 @@ class GlobalConfig:
     # Shorter start wait when a load hands its slot over to the next one.
     handover_delay: timedelta = DEFAULT_HANDOVER_DELAY
     stop_delay: timedelta = DEFAULT_STOP_DELAY
+    compressor_rest: timedelta = DEFAULT_COMPRESSOR_REST
+    compressor_settle: timedelta = DEFAULT_COMPRESSOR_SETTLE
     production_unavailable_timeout: timedelta = (
         DEFAULT_PRODUCTION_UNAVAILABLE_TIMEOUT
     )
@@ -136,6 +145,8 @@ class GlobalConfig:
             "start_dip_tolerance",
             "handover_delay",
             "stop_delay",
+            "compressor_rest",
+            "compressor_settle",
             "production_unavailable_timeout",
             "cutoff_grace",
             "cutoff_hold",
@@ -176,7 +187,12 @@ class LoadConfig:
     """One managed load ("consumidor"). Lower ``priority`` number starts first.
 
     ``has_power_meter``: a power sensor of its own is configured; enables the
-    1/10 rule. Templar needs an internal probe and a target temperature
+    1/10 rule. ``compressor``: an air conditioner, with the id of the
+    compressor (outdoor unit) it shares with others (a multisplit) or has
+    to itself. Its ``nominal_power_w`` is what it is expected to draw once
+    started; its reading's ``power_w`` is the compressor's meter (None:
+    none), shared by every unit on it. No 1/10 rule: it keeps its
+    temperature by itself. Templar needs an internal probe and a target temperature
     (the top of its range). ``temper_min_c`` is the bottom of the range: only
     Forced + Templar uses it, to heat again once the probe falls below it
     (None: heat again as soon as it is below the target).
@@ -190,6 +206,7 @@ class LoadConfig:
     cutoff_ratio: float = DEFAULT_CUTOFF_RATIO
     temper_target_c: float | None = None
     temper_min_c: float | None = None
+    compressor: str | None = None
 
     def __post_init__(self) -> None:
         if not self.load_id:
@@ -210,6 +227,12 @@ class LoadConfig:
                 raise ValueError("temper_min_c must be >= 0 and below temper_target_c")
         elif self.temper_target_c is not None or self.temper_min_c is not None:
             raise ValueError("temper_target_c and temper_min_c are only for Templar")
+        if self.compressor is not None and (
+            self.has_power_meter or self.purpose is not Purpose.CHARGE
+        ):
+            raise ValueError(
+                "an air conditioner has no meter of its own and no Templar"
+            )
 
     @property
     def temper_restart_c(self) -> float:
@@ -348,6 +371,15 @@ class Engine:
         self._battery_low = False
         self._battery_max_loads: int | None = None
         self._battery_shed_since: datetime | None = None
+        # Air conditioners: units ON at the last evaluation, when a unit of
+        # each compressor last started or stopped, since when each
+        # compressor has every unit OFF, and each one's metered power.
+        self._ac_on: frozenset[str] = frozenset()
+        self._compressor_changed_at: dict[str, datetime] = {}
+        self._compressor_off_since: dict[str, datetime] = {}
+        self._compressor_power: dict[str, float] = {}
+        self._compressors_running: set[str] = set()
+        self._now: datetime | None = None
 
     # -- read-only views ---------------------------------------------------
 
@@ -396,8 +428,50 @@ class Engine:
 
     @property
     def committed_power_w(self) -> float:
-        """Sum of P_nom of every load ON, Forced included (they take a slot)."""
-        return sum(self._by_id[load_id].nominal_power_w for load_id in self.relays_on)
+        """Sum of P_nom of every load ON, Forced included (they take a slot).
+
+        Air conditioners: per compressor, its metered power once no unit
+        has started or stopped for ``compressor_settle``; until then, or
+        without a reading, the sum of the P_nom of its units ON.
+        """
+        total: float = 0
+        compressors: dict[str, list[LoadConfig]] = {}
+        for load_id in self.relays_on:
+            load = self._by_id[load_id]
+            if load.compressor is None:
+                total += load.nominal_power_w
+            else:
+                compressors.setdefault(load.compressor, []).append(load)
+        for compressor, units in compressors.items():
+            measured = self._compressor_power.get(compressor)
+            if measured is not None and self._settled(compressor):
+                total += measured
+            else:
+                total += sum(unit.nominal_power_w for unit in units)
+        return total
+
+    def _settled(self, compressor: str) -> bool:
+        """No unit of it started or stopped for ``compressor_settle``."""
+        changed = self._compressor_changed_at.get(compressor)
+        return (
+            self._now is not None
+            and changed is not None
+            and self._now - changed >= self._config.compressor_settle
+        )
+
+    def compressor_resting_until(self, load_id: str) -> datetime | None:
+        """An air conditioner whose compressor stopped too recently to
+        start again: until when (None: it may start)."""
+        load = self._by_id[load_id]
+        if load.compressor is None:
+            return None
+        since = self._compressor_off_since.get(load.compressor)
+        if since is None:
+            return None
+        until = since + self._config.compressor_rest
+        if self._now is not None and self._now >= until:
+            return None
+        return until
 
     def mode(self, load_id: str) -> Mode:
         """Manual mode of one load."""
@@ -474,6 +548,12 @@ class Engine:
                 deadlines.append(since + config.cutoff_grace)
         if self._battery_shed_since is not None:
             deadlines.append(self._battery_shed_since + config.stop_delay)
+        for since in self._compressor_off_since.values():
+            deadlines.append(since + config.compressor_rest)
+        for changed in self._compressor_changed_at.values():
+            settled_at = changed + config.compressor_settle
+            if self._now is None or settled_at > self._now:
+                deadlines.append(settled_at)
         if self._next_reset is not None and (
             self._discharged or set(self._modes) - set(self._forced_temper)
         ):
@@ -737,6 +817,50 @@ class Engine:
         that switches one off.
         """
         readings = readings or {}
+        self._now = now
+        self._track_compressors(now, readings)
+        commands = self._evaluate(now, production_w, readings, battery_pct)
+        self._track_compressors(now, readings)
+        return commands
+
+    def _track_compressors(
+        self, now: datetime, readings: Mapping[str, LoadReading]
+    ) -> None:
+        """Air conditioners: units ON, compressors stopped, metered power."""
+        ac_on = frozenset(
+            load_id
+            for load_id in self.relays_on
+            if self._by_id[load_id].compressor is not None
+        )
+        for load_id in ac_on ^ self._ac_on:
+            self._compressor_changed_at[self._by_id[load_id].compressor] = now
+        self._ac_on = ac_on
+        running = {self._by_id[load_id].compressor for load_id in ac_on}
+        for load in self._loads:
+            if load.compressor is None:
+                continue
+            reading = readings.get(load.load_id)
+            power = None if reading is None else reading.power_w
+            if power is not None and math.isfinite(power) and power >= 0:
+                self._compressor_power[load.compressor] = power
+            elif reading is not None:
+                self._compressor_power.pop(load.compressor, None)
+        for compressor in self._compressors_running - running:
+            self._compressor_off_since[compressor] = now
+        for compressor in running:
+            self._compressor_off_since.pop(compressor, None)
+        self._compressors_running = running
+        for compressor, since in list(self._compressor_off_since.items()):
+            if now - since >= self._config.compressor_rest:
+                del self._compressor_off_since[compressor]
+
+    def _evaluate(
+        self,
+        now: datetime,
+        production_w: float | None,
+        readings: Mapping[str, LoadReading],
+        battery_pct: float | None,
+    ) -> list[Command]:
         if self._next_reset is None:
             self._next_reset = self.next_reset_after(now)
         elif now >= self._next_reset:
@@ -1033,6 +1157,8 @@ class Engine:
             self._condition_since = now
 
         if now - self._condition_since < self._start_wait():
+            return []
+        if self.compressor_resting_until(candidate.load_id) is not None:
             return []
         if not candidate.reading_is_valid(readings.get(candidate.load_id)):
             return []

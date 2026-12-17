@@ -41,6 +41,7 @@ class Settings:
     stop_delay_min: float = 1.0
     start_dip_tolerance_min: float = 1.0
     start_margin: float = 1.25
+    compressor_rest_min: float = 5.0
     battery_low_pct: float = 40.0
     battery_low_max_loads: int = 1
     battery_mid_pct: float = 75.0
@@ -64,6 +65,7 @@ class Settings:
                 "start_dip_tolerance_min", "must be shorter than the start wait"
             )
         _number("start_margin", self.start_margin, 1, 3)
+        _number("compressor_rest_min", self.compressor_rest_min, 0, 30)
         _number("battery_low_pct", self.battery_low_pct, 1, 100)
         _number("battery_mid_pct", self.battery_mid_pct, 1, 100)
         if self.battery_mid_pct <= self.battery_low_pct:
@@ -135,6 +137,7 @@ class Settings:
             handover_delay=timedelta(minutes=self.handover_delay_min),
             stop_delay=timedelta(minutes=self.stop_delay_min),
             start_dip_tolerance=timedelta(minutes=self.start_dip_tolerance_min),
+            compressor_rest=timedelta(minutes=self.compressor_rest_min),
             battery_limits=(
                 (self.battery_low_pct, self.battery_low_max_loads),
                 (self.battery_mid_pct, self.battery_mid_max_loads),

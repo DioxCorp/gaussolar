@@ -20,6 +20,7 @@ def test_defaults_match_decisions():
     assert settings.stop_delay_min == 1
     assert settings.start_dip_tolerance_min == 1
     assert settings.start_margin == 1.25
+    assert settings.compressor_rest_min == 5
     assert (settings.battery_low_pct, settings.battery_low_max_loads) == (40, 1)
     assert (settings.battery_mid_pct, settings.battery_mid_max_loads) == (75, 2)
     assert settings.temper_ranges == {
@@ -37,6 +38,7 @@ def test_global_config_carries_every_value():
         stop_delay_min=2,
         start_dip_tolerance_min=0.5,
         start_margin=1.1,
+        compressor_rest_min=8,
         battery_low_pct=30,
         battery_low_max_loads=1,
         battery_mid_pct=60,
@@ -49,6 +51,7 @@ def test_global_config_carries_every_value():
     assert config.stop_delay == timedelta(minutes=2)
     assert config.start_dip_tolerance == timedelta(seconds=30)
     assert config.start_margin == 1.1
+    assert config.compressor_rest == timedelta(minutes=8)
     assert config.battery_limits == ((30, 1), (60, 3))
     assert config.has_battery_sensor
 
@@ -74,6 +77,8 @@ def test_from_dict_keeps_the_rest_and_round_trips():
         {"start_dip_tolerance_min": 5},  # not shorter than the start wait
         {"stop_delay_min": 0},
         {"start_margin": 0.9},
+        {"compressor_rest_min": -1},
+        {"compressor_rest_min": 31},
         {"base_load_w": -1},
         {"battery_mid_pct": 30},  # below the first threshold (40)
         {"battery_mid_max_loads": 1, "battery_low_max_loads": 2},

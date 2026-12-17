@@ -210,3 +210,36 @@ async def test_set_ac_mode_over_websocket(hass, hass_ws_client, relays, thermost
     )
     result = await client.receive_json()
     assert result["error"]["code"] == "invalid_ac_mode"
+
+
+async def test_reserves_half_its_maximum_then_trusts_its_meter(
+    hass, freezer, relays, thermostat
+):
+    midday(freezer)
+    await setup(hass)  # maximum 1000 W
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 5.5)
+    assert state(hass, AC) == "heat"
+    set_ac(hass, "heat", power=1400)  # start-up peak: not trusted yet
+    await advance(hass, freezer, 1)
+    assert state(hass, "sensor.gaussolar_committed_power") == "500.0"
+    await advance(hass, freezer, 4.5)
+    assert state(hass, "sensor.gaussolar_committed_power") == "1400.0"
+
+
+async def test_compressor_rests_before_starting_again(
+    hass, freezer, relays, thermostat
+):
+    midday(freezer)
+    await setup(hass)
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 5.5)
+    hass.states.async_set("sensor.pv", "800", W)
+    await advance(hass, freezer, 1.5)
+    assert state(hass, AC) == "off"
+    # Sun again at once: not before the 5-minute rest (nor the start wait).
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 4.5)
+    assert state(hass, AC) == "off"
+    await advance(hass, freezer, 1.5)
+    assert state(hass, AC) == "heat"

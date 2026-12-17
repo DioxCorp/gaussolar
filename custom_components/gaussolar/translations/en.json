@@ -103,18 +103,20 @@
           }
         },
         "appliance_ac": {
-          "title": "Thermostat, meter and power",
-          "description": "Details of «{name}». The air conditioner's thermostat and meter are proposed; you can change them.",
+          "title": "Thermostat, type, consumption and meter",
+          "description": "Details of «{name}». The air conditioner's thermostat is proposed; you choose the meter.",
           "data": {
             "switch": "Air conditioner thermostat",
+            "ac_system": "Type of air conditioner",
+            "nominal_power_w": "Maximum power",
             "power_sensor": "Power meter",
-            "nominal_power_w": "Nominal power",
             "energy_parent": "Included in (Energy)"
           },
           "data_description": {
             "switch": "The air conditioner's thermostat (climate entity). GausSolar sets it to Cool or Heat to switch it on and to Off to switch it off; setpoint, fan and presets are yours. Each thermostat can belong to one consumer only.",
-            "power_sensor": "Recommended, to see its power and energy. The 1/10 rule does not apply to an air conditioner: at its setpoint it stays on and keeps the temperature.",
-            "nominal_power_w": "Power GausSolar reserves when switching it on, in W (at least 500 W). Use its usual running power, not the start-up peak.",
+            "ac_system": "Single: one outdoor unit for this air conditioner. Multisplit: several indoor units on one outdoor unit (with the same meter, or no meter). Once every unit of a compressor is off, none starts again before the compressor rest (Settings).",
+            "nominal_power_w": "Maximum rated power of this unit, in W (at least 500 W); in a multisplit, the indoor unit's. Past the start-up an air conditioner usually draws half of it: that is what GausSolar reserves when switching it on.",
+            "power_sensor": "Optional: any power meter, even from another device (for example a Shelly clamp on the outdoor unit). The units of a multisplit choose the same one. After 5 minutes without any unit starting or stopping, GausSolar trusts what it measures instead of the reservation. The 1/10 rule does not apply to an air conditioner.",
             "energy_parent": "Optional and almost always empty. Only if a bigger meter already measures this consumer with others and that meter is in Energy → Individual devices."
           }
         },
@@ -189,6 +191,12 @@
       "options": {
         "none": "No internal probe",
         "refresh": "🔄 Read the temperatures again"
+      }
+    },
+    "ac_system": {
+      "options": {
+        "single": "Single",
+        "multisplit": "Multisplit"
       }
     }
   },

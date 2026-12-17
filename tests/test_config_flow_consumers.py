@@ -14,6 +14,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.gaussolar.const import (
+    CONF_AC_SYSTEM,
     CONF_AREA,
     CONF_BASE_LOAD_W,
     CONF_CUTOFF_PCT,
@@ -552,24 +553,24 @@ async def test_measure_when_editing_uses_the_stored_relay_and_meter(
 # -- air conditioners ----------------------------------------------------------
 
 
-def add_ac_device(hass: HomeAssistant) -> str:
+def add_ac_device(hass: HomeAssistant, name: str = "split") -> str:
     """A Midea-like Wi-Fi dongle: thermostat and power meter, no relay."""
     vendor = MockConfigEntry(domain="vendor")
     vendor.add_to_hass(hass)
     device = dr.async_get(hass).async_get_or_create(
-        config_entry_id=vendor.entry_id, identifiers={("vendor", "ac")}, name="ac"
+        config_entry_id=vendor.entry_id, identifiers={("vendor", name)}, name=name
     )
     registry = er.async_get(hass)
     registry.async_get_or_create(
-        "climate", "vendor", "ac_climate", suggested_object_id="split", device_id=device.id
+        "climate", "vendor", f"{name}_climate", suggested_object_id=name, device_id=device.id
     )
-    hass.states.async_set("climate.split", "off", {"hvac_modes": ["off", "cool", "heat"]})
+    hass.states.async_set(f"climate.{name}", "off", {"hvac_modes": ["off", "cool", "heat"]})
     registry.async_get_or_create(
-        "sensor", "vendor", "ac_power", suggested_object_id="split_power",
+        "sensor", "vendor", f"{name}_power", suggested_object_id=f"{name}_power",
         device_id=device.id, original_device_class="power", unit_of_measurement="W",
     )
     hass.states.async_set(
-        "sensor.split_power", "0", {"device_class": "power", "unit_of_measurement": "W"}
+        f"sensor.{name}_power", "0", {"device_class": "power", "unit_of_measurement": "W"}
     )
     return device.id
 
@@ -579,7 +580,9 @@ async def test_air_conditioner_asks_for_its_thermostat(hass, entry, devices):
     result = await start(hass, entry, "air_conditioner", "Split", device_id)
     assert result["step_id"] == "appliance_ac"
     assert suggested(result, CONF_SWITCH) == "climate.split"
-    assert suggested(result, CONF_POWER_SENSOR) == "sensor.split_power"
+    # Its meter is chosen by hand: often a clamp on another device.
+    assert suggested(result, CONF_POWER_SENSOR) is None
+    assert suggested(result, CONF_AC_SYSTEM) == "single"
 
     result = await step(
         hass, result,
@@ -593,7 +596,29 @@ async def test_air_conditioner_asks_for_its_thermostat(hass, entry, devices):
         CONF_POWER_SENSOR: "sensor.split_power",
         CONF_NOMINAL_POWER_W: 1000.0,
         CONF_CUTOFF_PCT: 10.0,
+        CONF_AC_SYSTEM: "single",
     }
+
+
+async def test_multisplit_units_share_a_meter(hass, entry, devices):
+    meter = "sensor.shelly_clamp"  # a meter on another device
+    hass.states.async_set(meter, "40", {"device_class": "power", "unit_of_measurement": "W"})
+    for name in ("Split A", "Split B"):
+        device_id = add_ac_device(hass, name.lower().replace(" ", "_"))
+        result = await start(hass, entry, "air_conditioner", name, device_id)
+        result = await step(
+            hass, result,
+            {
+                CONF_SWITCH: f"climate.{name.lower().replace(' ', '_')}",
+                CONF_AC_SYSTEM: "multisplit",
+                CONF_POWER_SENSOR: meter,
+                CONF_NOMINAL_POWER_W: 1200,
+            },
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY, result.get("errors")
+    saved = consumers(entry)
+    assert saved["Split A"][CONF_POWER_SENSOR] == saved["Split B"][CONF_POWER_SENSOR] == meter
+    assert saved["Split B"][CONF_AC_SYSTEM] == "multisplit"
 
 
 async def test_air_conditioner_is_never_measured(hass, entry, devices):

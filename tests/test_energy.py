@@ -10,9 +10,12 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.gaussolar.const import (
+    CONF_AC_SYSTEM,
     CONF_BASE_LOAD_W,
     CONF_ENERGY_PARENT,
+    CONF_KIND,
     CONF_POWER_SENSOR,
+    CONF_SWITCH,
     CONF_PRODUCTION_SENSORS,
     DOMAIN,
 )
@@ -210,3 +213,49 @@ async def test_own_counter_as_parent_is_ignored(hass, hass_storage, relays, capl
         {"stat_consumption": "sensor.rad1_energy", "name": "Radiador 1", "stat_rate": "sensor.rad1_power"}
     ]
     assert "cannot contain it" not in caplog.text
+
+
+def multisplit_unit(key: str, title: str, power_sensor: str):
+    unit = consumer(key, title)
+    unit["data"][CONF_KIND] = "air_conditioner"
+    unit["data"][CONF_SWITCH] = f"climate.{key}"
+    unit["data"][CONF_AC_SYSTEM] = "multisplit"
+    unit["data"][CONF_POWER_SENSOR] = power_sensor
+    return unit
+
+
+async def test_multisplit_meter_is_added_once_for_all_its_units(
+    hass, hass_storage, relays
+):
+    meter(hass)
+    energy_prefs(hass_storage, [])
+    await setup(
+        hass,
+        multisplit_unit("ac1", "Aire Salón", "sensor.rad1_power"),
+        multisplit_unit("ac2", "Aire Dormitorio", "sensor.rad1_power"),
+    )
+    assert await devices(hass) == [
+        {
+            "stat_consumption": "sensor.rad1_energy",
+            "stat_rate": "sensor.rad1_power",
+            "name": "Aire Salón + Aire Dormitorio",
+        }
+    ]
+    registry = er.async_get(hass)
+    assert registry.async_get("sensor.rad1_energy").disabled_by is None
+    # Measured: no estimate for its units.
+    assert hass.states.get("sensor.aire_salon_estimated_energy") is None
+
+
+async def test_meter_shared_with_other_loads_gets_estimates(
+    hass, hass_storage, relays
+):
+    meter(hass)
+    energy_prefs(hass_storage, [])
+    rad2 = consumer("rad2", "Radiador 2")
+    rad2["data"][CONF_POWER_SENSOR] = "sensor.rad1_power"
+    await setup(hass, multisplit_unit("ac1", "Aire Salón", "sensor.rad1_power"), rad2)
+    assert [d["stat_consumption"] for d in await devices(hass)] == [
+        "sensor.aire_salon_estimated_energy",
+        "sensor.radiador_2_estimated_energy",
+    ]
