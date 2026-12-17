@@ -77,6 +77,7 @@ async def setup(hass: HomeAssistant, area: str | None = None) -> MockConfigEntry
         domain=DOMAIN,
         unique_id=DOMAIN,
         data={CONF_PRODUCTION_SENSORS: ["sensor.pv"], CONF_BASE_LOAD_W: 600.0},
+        options={"start_delay_min": 10},  # written with the old 10-minute wait
         subentries_data=[heater("rad1", "Salon", area), water_heater()],
     )
     entry.add_to_hass(hass)

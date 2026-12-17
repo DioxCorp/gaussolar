@@ -54,6 +54,38 @@ const TEXT = {
     modes: { auto: "Automático", forced: "Forzado", off: "Apagado" },
     changeMode: "Cambiar el modo de",
     modeError: "No se pudo cambiar el modo",
+    tabState: "Estado",
+    tabSettings: "Ajustes",
+    settingsTitle: "Ajustes",
+    settingsIntro: "Valores de toda la instalación. Al guardar, GausSolar se recarga con ellos; los consumidores encendidos siguen encendidos.",
+    times: "Tiempos",
+    startup: "Arranque",
+    batteryTiers: "Batería",
+    ranges: "Rangos de Templar",
+    rangesText: "Las tres opciones del desplegable «Finalidad». Cambiarlas afecta a todos los acumuladores que las usan.",
+    batteryText: "Cuántos consumidores pueden estar encendidos a la vez según la carga de la batería. Los forzados cuentan.",
+    noBatteryText: "No hay sensor de batería configurado: estos tramos no se aplican.",
+    tierBelow: "Por debajo de",
+    tierLoads: "a la vez",
+    check: "revisa",
+    tierRest: "A partir del segundo umbral: sin límite.",
+    range: "Rango",
+    from: "de",
+    to: "a",
+    byDefault: "Por defecto",
+    restoreDefaults: "Valores por defecto",
+    settingsSaved: "Guardado. GausSolar se ha recargado con los nuevos ajustes.",
+    settingsUnchanged: "No había cambios que guardar.",
+    settingsError: "No se pudo guardar",
+    loading: "Cargando…",
+    fields: {
+      start_delay_min: ["Espera para encender", "min", "Minutos seguidos con excedente antes de encender el siguiente consumidor."],
+      handover_delay_min: ["Espera en un relevo", "min", "Cuando un consumidor termina por sí solo, el siguiente solo espera esto."],
+      stop_delay_min: ["Corte por falta de producción", "min", "Minutos seguidos sin producción suficiente antes de apagar el último que entró."],
+      start_dip_tolerance_min: ["Tolerancia a bajadas", "min", "Una bajada de producción de esta duración o menos no reinicia la espera."],
+      base_load_w: ["Consumo base", "W", "Lo que gasta la casa sin contar los consumidores de GausSolar."],
+      start_margin: ["Margen de arranque", "×", "Para encender, el excedente debe cubrir la potencia del consumidor multiplicada por este número, además de lo ya encendido."],
+    },
     states: {
       charging: "Cargando",
       tempering: "Templando",
@@ -115,6 +147,38 @@ const TEXT = {
     modes: { auto: "Automatic", forced: "Forced", off: "Off" },
     changeMode: "Change the mode of",
     modeError: "Could not change the mode",
+    tabState: "Status",
+    tabSettings: "Settings",
+    settingsTitle: "Settings",
+    settingsIntro: "Values for the whole installation. On save, GausSolar reloads with them; consumers that are on stay on.",
+    times: "Times",
+    startup: "Start",
+    batteryTiers: "Battery",
+    ranges: "Templar ranges",
+    rangesText: "The three choices of the Purpose list. Changing them affects every storage heater that uses them.",
+    batteryText: "How many consumers may be on at once, by battery charge. Forced ones count.",
+    noBatteryText: "No battery sensor is configured: these tiers do not apply.",
+    tierBelow: "Below",
+    tierLoads: "at once",
+    check: "check",
+    tierRest: "From the second threshold: no limit.",
+    range: "Range",
+    from: "from",
+    to: "to",
+    byDefault: "Default",
+    restoreDefaults: "Default values",
+    settingsSaved: "Saved. GausSolar has reloaded with the new settings.",
+    settingsUnchanged: "There was nothing to save.",
+    settingsError: "Could not save",
+    loading: "Loading…",
+    fields: {
+      start_delay_min: ["Wait before starting", "min", "Minutes in a row with surplus before the next consumer starts."],
+      handover_delay_min: ["Wait on a handover", "min", "When a consumer finishes on its own, the next one only waits this long."],
+      stop_delay_min: ["Cut for low production", "min", "Minutes in a row without enough production before the last one started is switched off."],
+      start_dip_tolerance_min: ["Dip tolerance", "min", "A production dip this long or shorter does not restart the wait."],
+      base_load_w: ["Base load", "W", "What the house uses, not counting GausSolar's consumers."],
+      start_margin: ["Start margin", "×", "To start, the surplus must cover the consumer's power multiplied by this number, on top of what is already on."],
+    },
     states: {
       charging: "Charging",
       tempering: "Tempering",
@@ -247,6 +311,23 @@ li .chip { width: 104px; justify-content: center; padding: 0 8px; flex: none; } 
 .legend { padding: 16px 18px; }
 .legend .label { font-size: 13px; color: var(--gs-muted); margin-bottom: 10px; }
 .legend .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--gs-border); }
+.tab { height: 44px; padding: 0 18px; border: none; background: transparent; color: var(--gs-muted); font-size: 15px; font-weight: 500; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.tab[aria-selected="true"] { color: var(--gs-primary); border-bottom-color: var(--gs-primary); }
+.tab:focus-visible { outline: 2px solid var(--gs-primary); outline-offset: -2px; }
+.settings { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.settings h2 { margin: 0; font-size: 17px; font-weight: 500; }
+.settings .text { font-size: 13px; color: var(--gs-muted); margin: 0; line-height: 1.4; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+@media (max-width: 640px) { .fields { grid-template-columns: minmax(0, 1fr); } .settings .tier input, .settings .rangerow input { width: 56px; } .tier .hint, .rangerow .hint { flex-basis: 100%; } }
+.field label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 4px; }
+.field .hint { font-size: 12px; color: var(--gs-muted); margin-top: 4px; line-height: 1.35; }
+.inputs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.settings input { width: 76px; height: 36px; box-sizing: border-box; border-radius: 8px; padding: 0 8px; background: var(--gs-card); color: var(--primary-text-color, #e1e1e1); border: 1px solid var(--outline-color, #5f5f5f); font-family: inherit; font-size: 14px; }
+.settings input.bad { border-color: var(--error-color, #ef5350); outline: 1px solid var(--error-color, #ef5350); }
+.settings input:focus-visible { outline: 2px solid var(--gs-primary); }
+.tier, .rangerow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.notice { font-size: 14px; color: var(--success-color, #43a047); }
 .message { padding: 24px; color: var(--gs-muted); }
 .error { color: var(--error-color, #ef5350); font-size: 14px; }
 `;
@@ -311,6 +392,9 @@ class GausSolarPanel extends HTMLElement {
     this._notLoaded = false;
     this._dragId = null;
     this._shape = null; // shapeOf() of the snapshot last drawn in full
+    this._tab = "state"; // "state" or "settings"
+    this._settings = null; // {values, defaults, has_battery} from the server
+    this._draft = null; // settings being edited
   }
 
   set hass(hass) {
@@ -355,7 +439,7 @@ class GausSolarPanel extends HTMLElement {
         this._notLoaded = false;
         // Never redraw in the middle of a drag or while a select is open:
         // it would cancel it.
-        if (this._dragId || this._picking) this._pending = true;
+        if (this._dragId || this._picking || this._tab === "settings") this._pending = true;
         else if (this._shape !== null && shapeOf(data) === this._shape) this._patch();
         else this._render();
       },
@@ -425,6 +509,12 @@ class GausSolarPanel extends HTMLElement {
     this._shape = this._notLoaded ? null : shapeOf(this._data);
     if (this._notLoaded || !this._data) {
       main.append(el("div", { class: "message" }, this._notLoaded ? t.notLoaded : ""));
+      return;
+    }
+    main.append(this._tabs(t));
+    if (this._tab === "settings") {
+      this._shape = null;
+      main.append(this._settingsView(t));
       return;
     }
     const data = this._data;
@@ -500,6 +590,231 @@ class GausSolarPanel extends HTMLElement {
     }
   }
 
+  // -- tabs and settings -----------------------------------------------------
+
+  _tabs(t) {
+    const tab = (key, label) =>
+      el(
+        "button",
+        {
+          type: "button",
+          class: "tab",
+          role: "tab",
+          "aria-selected": String(this._tab === key),
+          onclick: () => this._showTab(key),
+        },
+        label
+      );
+    return el("nav", { class: "tabs", role: "tablist" }, tab("state", t.tabState), tab("settings", t.tabSettings));
+  }
+
+  _showTab(key) {
+    if (this._tab === key) return;
+    this._tab = key;
+    this._pending = false;
+    this._settingsNotice = null;
+    this._settingsError = null;
+    if (key === "settings") this._loadSettings();
+    this._render();
+  }
+
+  async _loadSettings() {
+    try {
+      this._settings = await this._hass.connection.sendMessagePromise({ type: "gaussolar/settings/get" });
+      this._draft = JSON.parse(JSON.stringify(this._settings.values));
+      this._settingsError = null;
+    } catch (err) {
+      this._settingsError = err && err.message ? err.message : String(err);
+    }
+    if (this._tab === "settings") this._render();
+  }
+
+  get _settingsEdited() {
+    return !!this._settings && JSON.stringify(this._draft) !== JSON.stringify(this._settings.values);
+  }
+
+  _settingsView(t) {
+    const box = el("div", { class: "settingsview", style: "display:flex;flex-direction:column;gap:20px" });
+    const head = el(
+      "header",
+      {},
+      el("div", { class: "intro-block", style: "grid-column: 1 / -1" }, el("div", {}, el("h1", {}, t.settingsTitle), el("p", { class: "intro" }, t.settingsIntro)))
+    );
+    box.append(head);
+    if (!this._settings || !this._draft) {
+      box.append(el("div", { class: "card message" }, this._settingsError || t.loading));
+      return box;
+    }
+    const s = this._settings;
+    const draft = this._draft;
+    const badField = this._settingsBadField;
+    const edited = this._settingsEdited;
+    const refreshButtons = () => {
+      const now = this._settingsEdited;
+      for (const node of box.querySelectorAll("[data-needs-edit]")) node.disabled = !now;
+      const save = box.querySelector("[data-save]");
+      if (save) save.textContent = now ? t.save : t.saved;
+    };
+    const number = (path, step, label) => {
+      const [key, index] = path;
+      const value = index == null ? draft[key] : draft[key][index];
+      const input = el("input", {
+        type: "number",
+        inputmode: "decimal",
+        step: String(step),
+        value: String(value),
+        "aria-label": label,
+        class: badField === key ? "bad" : null,
+      });
+      input.addEventListener("input", () => {
+        const parsed = input.value === "" ? NaN : Number(input.value);
+        if (index == null) draft[key] = parsed;
+        else draft[key][index] = parsed;
+        this._settingsNotice = null;
+        refreshButtons();
+      });
+      return input;
+    };
+    const fmt = (v) => String(v).replace(".", t === TEXT.es ? "," : ".");
+    const field = (key, step) => {
+      const [label, unit, hint] = t.fields[key];
+      return el(
+        "div",
+        { class: "field" },
+        el("label", {}, label),
+        el("div", { class: "inputs" }, number([key], step, label), el("span", {}, unit)),
+        el("div", { class: "hint" }, hint + " " + t.byDefault + ": " + fmt(s.defaults[key]) + (unit === "×" ? "" : " " + unit) + ".")
+      );
+    };
+    const section = (title, text, ...body) =>
+      el("section", { class: "card settings" }, el("h2", {}, title), text ? el("p", { class: "text" }, text) : null, ...body);
+
+    box.append(
+      section(
+        t.times,
+        null,
+        el(
+          "div",
+          { class: "fields" },
+          field("start_delay_min", 0.5),
+          field("handover_delay_min", 0.5),
+          field("stop_delay_min", 0.5),
+          field("start_dip_tolerance_min", 0.5)
+        )
+      )
+    );
+    box.append(section(t.startup, null, el("div", { class: "fields" }, field("base_load_w", 50), field("start_margin", 0.05))));
+
+    const tier = (pctKey, loadsKey, def) =>
+      el(
+        "div",
+        { class: "tier" },
+        el("span", {}, t.tierBelow),
+        number([pctKey], 1, t.tierBelow + " %"),
+        el("span", {}, "% →"),
+        number([loadsKey], 1, t.tierLoads),
+        el("span", {}, t.tierLoads),
+        el("span", { class: "hint", style: "font-size:12px;color:var(--gs-muted)" }, "(" + t.byDefault + ": " + def + ")")
+      );
+    box.append(
+      section(
+        t.batteryTiers,
+        s.has_battery ? t.batteryText : t.noBatteryText,
+        tier("battery_low_pct", "battery_low_max_loads", s.defaults.battery_low_pct + " % → " + s.defaults.battery_low_max_loads),
+        tier("battery_mid_pct", "battery_mid_max_loads", s.defaults.battery_mid_pct + " % → " + s.defaults.battery_mid_max_loads),
+        el("p", { class: "text" }, t.tierRest)
+      )
+    );
+
+    const rangeRow = (id, n) => {
+      const key = "temper_" + id;
+      const def = s.defaults[key];
+      return el(
+        "div",
+        { class: "rangerow" },
+        el("span", { style: "min-width:64px;font-weight:500" }, t.range + " " + n),
+        el("span", {}, t.from),
+        number([key, 0], 1, t.range + " " + n + " " + t.from),
+        el("span", {}, t.to),
+        number([key, 1], 1, t.range + " " + n + " " + t.to),
+        el("span", {}, "°C"),
+        el("span", { class: "hint", style: "font-size:12px;color:var(--gs-muted)" }, "(" + t.byDefault + ": " + def[0] + "–" + def[1] + " °C)")
+      );
+    };
+    box.append(section(t.ranges, t.rangesText, ...s.temper_range_ids.map((id, i) => rangeRow(id, i + 1))));
+
+    if (this._settingsError) box.append(el("div", { class: "error", role: "alert" }, this._settingsError));
+    if (this._settingsNotice) box.append(el("div", { class: "notice", role: "status" }, this._settingsNotice));
+    box.append(
+      el(
+        "div",
+        { class: "actions" },
+        el(
+          "button",
+          {
+            type: "button",
+            class: "pill outline",
+            onclick: () => {
+              this._draft = JSON.parse(JSON.stringify(s.defaults));
+              this._settingsNotice = null;
+              this._render();
+            },
+          },
+          t.restoreDefaults
+        ),
+        el(
+          "button",
+          {
+            type: "button",
+            class: "pill outline",
+            "data-needs-edit": "",
+            disabled: !edited,
+            onclick: () => {
+              this._draft = JSON.parse(JSON.stringify(s.values));
+              this._settingsError = null;
+              this._settingsBadField = null;
+              this._render();
+            },
+          },
+          t.undo
+        ),
+        el(
+          "button",
+          { type: "button", class: "pill filled", "data-needs-edit": "", "data-save": "", disabled: !edited, onclick: () => this._saveSettings() },
+          edited ? t.save : t.saved
+        )
+      )
+    );
+    return box;
+  }
+
+  async _saveSettings() {
+    const t = this._t;
+    try {
+      const result = await this._hass.connection.sendMessagePromise({ type: "gaussolar/settings/set", values: this._draft });
+      this._settingsError = null;
+      this._settingsBadField = null;
+      this._settingsNotice = result && result.changed ? t.settingsSaved : t.settingsUnchanged;
+      this._settings = { ...this._settings, values: JSON.parse(JSON.stringify(this._draft)) };
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      const field = message.split(":")[0];
+      this._settingsBadField = field;
+      // Which setting to look at, in the user's language.
+      const ids = (this._settings && this._settings.temper_range_ids) || [];
+      let label = t.fields[field] ? t.fields[field][0] : null;
+      if (!label && field.startsWith("temper_")) label = t.range + " " + (ids.indexOf(field.slice(7)) + 1);
+      if (!label && field.startsWith("battery_")) label = t.batteryTiers;
+      this._settingsError = label
+        ? t.settingsError + ": " + t.check + " «" + label + "»." + (t === TEXT.es ? "" : " (" + message.slice(message.indexOf(":") + 1).trim() + ")")
+        : t.settingsError + ": " + message;
+      this._settingsNotice = null;
+    }
+    this._render();
+    // GausSolar reloads: read back what it is now using.
+    if (!this._settingsError) setTimeout(() => this._loadSettings(), 1500);
+  }
+
   async _setAutomatic(automatic) {
     try {
       await this._hass.connection.sendMessagePromise({ type: "gaussolar/set_automatic", automatic });
@@ -524,6 +839,7 @@ class GausSolarPanel extends HTMLElement {
 
   _redrawHistory() {
     // Only the history card: the rest of the page is left alone.
+    if (this._tab === "settings") return;
     const old = this.shadowRoot.querySelector("section.history");
     if (!old || !this._data) {
       this._render();
@@ -665,13 +981,13 @@ class GausSolarPanel extends HTMLElement {
   }
 
   _purposeSelect(c, t) {
-    // Charge, or Templar with a range of the internal probe ("60-90").
+    // Charge, or Templar with one of the three ranges of the internal probe.
     const select = el("select", { class: "purpose", "aria-label": t.purpose + " " + c.name });
     select.append(el("option", { value: "" }, t.charge));
     for (const range of (this._data && this._data.temper_ranges) || []) {
       // On a phone without "°C", so it fits next to the chip.
       const unit = window.matchMedia("(max-width: 640px)").matches ? "" : " °C";
-      select.append(el("option", { value: range }, t.temper + " " + range.replace("-", "–") + unit));
+      select.append(el("option", { value: range.id }, t.temper + " " + range.low + "–" + range.high + unit));
     }
     select.value = c.temper_range || "";
     const done = () => {

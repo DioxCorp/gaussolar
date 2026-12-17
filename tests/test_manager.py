@@ -102,6 +102,8 @@ async def setup(hass: HomeAssistant, battery: bool = False) -> MockConfigEntry:
         domain=DOMAIN,
         unique_id=DOMAIN,
         data=data,
+        # These tests were written with the old 10-minute start wait.
+        options={"start_delay_min": 10},
         subentries_data=[consumer("rad1", "Radiador 1"), consumer("rad2", "Radiador 2")],
     )
     entry.add_to_hass(hass)

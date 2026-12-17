@@ -4,6 +4,8 @@ from datetime import datetime, timedelta
 
 from gaussolar_engine import Action, Command, Engine, GlobalConfig, LoadConfig, LoadReading, LoadState, Mode
 
+from tests.engine_config import config as engine_config
+
 T0 = datetime(2026, 12, 12, 12, 0, 0)
 RAD1 = LoadConfig("radiator_1", 1600, priority=1, has_power_meter=True)
 RAD2 = LoadConfig("radiator_2", 1600, priority=2, has_power_meter=True)
@@ -11,7 +13,7 @@ RAD3 = LoadConfig("radiator_3", 1600, priority=3)
 
 
 def engine() -> Engine:
-    return Engine(GlobalConfig(base_load_w=900), (RAD1, RAD2, RAD3))
+    return Engine(engine_config(base_load_w=900), (RAD1, RAD2, RAD3))
 
 
 def test_running_loads_come_back_in_start_order():

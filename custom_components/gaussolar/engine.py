@@ -29,7 +29,7 @@ from datetime import datetime, time, timedelta
 from enum import Enum
 
 DEFAULT_START_MARGIN = 1.25
-DEFAULT_START_DELAY = timedelta(minutes=10)
+DEFAULT_START_DELAY = timedelta(minutes=5)
 DEFAULT_START_DIP_TOLERANCE = timedelta(minutes=1)
 DEFAULT_STOP_DELAY = timedelta(minutes=1)
 DEFAULT_PRODUCTION_UNAVAILABLE_TIMEOUT = timedelta(minutes=5)

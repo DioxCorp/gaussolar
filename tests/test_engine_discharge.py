@@ -15,6 +15,8 @@ from gaussolar_engine import (
     Purpose,
 )
 
+from tests.engine_config import config as engine_config
+
 T0 = datetime(2026, 12, 12, 12, 0, 0)
 TON = T0 + timedelta(minutes=10)  # when the first load starts in these tests
 PLENTY = 100_000
@@ -53,7 +55,7 @@ def reading(power: float | None = 1500, temp: float | None = None) -> LoadReadin
 
 def started(*loads: LoadConfig, readings: dict | None = None) -> Engine:
     """Engine whose first load was started at TON with the normal start rule."""
-    engine = Engine(GlobalConfig(base_load_w=900), loads)
+    engine = Engine(engine_config(base_load_w=900), loads)
     readings = readings or {load.load_id: reading(temp=20) for load in loads}
     engine.evaluate(T0, PLENTY, readings)
     assert engine.evaluate(TON, PLENTY, readings) == [on(loads[0].load_id)]
@@ -132,7 +134,7 @@ def test_without_power_meter_the_rule_does_not_apply():
 
 def test_grace_and_hold_are_configurable():
     engine = Engine(
-        GlobalConfig(base_load_w=900, cutoff_grace=m(3), cutoff_hold=m(2)), [RAD1]
+        engine_config(base_load_w=900, cutoff_grace=m(3), cutoff_hold=m(2)), [RAD1]
     )
     low = {"radiator_1": reading(5)}
     engine.evaluate(T0, PLENTY, {"radiator_1": reading(1500)})
@@ -163,7 +165,7 @@ def test_templar_target_reached_discharges_at_once():
 
 def test_templar_already_at_target_is_discharged_without_starting():
     rad2 = LoadConfig("radiator_2", 1600, priority=2)
-    engine = Engine(GlobalConfig(base_load_w=900), [TEMPER, rad2])
+    engine = Engine(engine_config(base_load_w=900), [TEMPER, rad2])
     readings = {"radiator_t": reading(power=3, temp=70)}
     assert engine.evaluate(T0, PLENTY, readings) == []
     assert engine.load_state("radiator_t") is LoadState.DISCHARGED
@@ -247,7 +249,7 @@ def test_invalid_internal_probe_is_never_cold(temp):
 
 
 def test_waiting_load_with_invalid_reading_does_not_start_and_is_skipped():
-    engine = Engine(GlobalConfig(base_load_w=900), [RAD1, RAD2])
+    engine = Engine(engine_config(base_load_w=900), [RAD1, RAD2])
     good = {"radiator_1": reading(3), "radiator_2": reading(3)}
     engine.evaluate(T0, PLENTY, good)
     bad = {"radiator_1": reading(None), "radiator_2": reading(3)}
@@ -261,7 +263,7 @@ def test_waiting_load_with_invalid_reading_does_not_start_and_is_skipped():
 
 def test_reading_tolerance_is_configurable():
     engine = Engine(
-        GlobalConfig(base_load_w=900, load_reading_tolerance=m(3)), [RAD1]
+        engine_config(base_load_w=900, load_reading_tolerance=m(3)), [RAD1]
     )
     engine.evaluate(T0, PLENTY, {"radiator_1": reading(1500)})
     engine.evaluate(TON, PLENTY, {"radiator_1": reading(1500)})

@@ -6,6 +6,8 @@ from datetime import datetime, timedelta
 import pytest
 from gaussolar_engine import Action, Command, Engine, GlobalConfig, LoadConfig
 
+from tests.engine_config import config as engine_config
+
 T0 = datetime(2026, 12, 12, 12, 0, 0)
 PLENTY = 100_000
 RAD1 = LoadConfig("radiator_1", 1600, priority=1)
@@ -34,7 +36,7 @@ def running(*loads: LoadConfig, **config) -> Engine:
     config.setdefault("has_battery_sensor", True)
     # These tests use one limit: below 50 %, one load at a time.
     config.setdefault("battery_limits", ((50.0, 1),))
-    engine = Engine(GlobalConfig(base_load_w=900, **config), loads)
+    engine = Engine(engine_config(base_load_w=900, **config), loads)
     moment = T0 - m(10 * len(loads)) - s(len(loads))
     for load in loads:
         engine.evaluate(moment, PLENTY, battery_pct=90)
@@ -96,7 +98,7 @@ def test_without_battery_sensor_there_is_no_limit():
 
 
 def test_low_battery_allows_only_one_load_to_start():
-    engine = Engine(GlobalConfig(base_load_w=900, has_battery_sensor=True), [RAD1, RAD2])
+    engine = Engine(engine_config(base_load_w=900, has_battery_sensor=True), [RAD1, RAD2])
     engine.evaluate(T0, PLENTY, battery_pct=30)
     assert engine.evaluate(T0 + m(10), PLENTY, battery_pct=30) == [on("radiator_1")]
     for step in range(11, 120):
@@ -139,7 +141,7 @@ def test_next_check_at_covers_battery_shedding():
 
 
 def tiered(*loads: LoadConfig) -> Engine:
-    return Engine(GlobalConfig(base_load_w=900, has_battery_sensor=True), loads)
+    return Engine(engine_config(base_load_w=900, has_battery_sensor=True), loads)
 
 
 @pytest.mark.parametrize(

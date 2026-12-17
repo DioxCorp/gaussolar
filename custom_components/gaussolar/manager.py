@@ -70,15 +70,14 @@ from .const import (
     KIND_RESISTIVE_LOAD,
     KIND_STORAGE_HEATER,
     SUBENTRY_CONSUMER,
-    TEMPER_RANGES,
 )
 from .datalog import DataLog
+from .settings import Settings, SettingsError, temper_range_id
 from .engine import (
     Action,
     Command,
     Engine,
     ForcedTemperPhase,
-    GlobalConfig,
     LoadConfig,
     LoadReading,
     LoadState,
@@ -201,8 +200,10 @@ class GausSolarManager:
             for sub in entry.subentries.values()
             if sub.subentry_type == SUBENTRY_CONSUMER
         ]
-        # Templar range (a TEMPER_RANGES key) per storage heater; not listed
-        # = Charge. Chosen in the panel, kept until changed.
+        # Installation settings (panel "Ajustes"): options + base load.
+        self.settings = _load_settings(entry)
+        # Templar range (a TEMPER_RANGE_IDS slot) per storage heater; not
+        # listed = Charge. Chosen in the panel, kept until changed.
         self.purposes: dict[str, str] = {}
         self.engine = self._new_engine()
         # Stopped until the user switches it to Automatic (also when new).
@@ -234,10 +235,7 @@ class GausSolarManager:
     def _new_engine(self) -> Engine:
         """A fresh engine: every load waiting, in Auto, in priority order."""
         return Engine(
-            GlobalConfig(
-                base_load_w=self.entry.data[CONF_BASE_LOAD_W],
-                has_battery_sensor=self.battery_sensor is not None,
-            ),
+            self.settings.global_config(self.battery_sensor is not None),
             [
                 LoadConfig(
                     load_id=c.id,
@@ -253,14 +251,19 @@ class GausSolarManager:
 
     def temper_range_of(self, consumer: Consumer) -> str | None:
         """Templar range of a consumer, or None for Charge."""
-        key = self.purposes.get(consumer.id)
-        return key if consumer.can_temper and key in TEMPER_RANGES else None
+        key = temper_range_id(self.purposes.get(consumer.id))
+        return key if consumer.can_temper else None
+
+    def temper_range_label(self, range_id: str) -> str:
+        """The range's temperatures as text, e.g. "30-60"."""
+        low, high = self.settings.temper_ranges[range_id]
+        return f"{low:g}-{high:g}"
 
     def _purpose_kwargs(self, consumer: Consumer) -> dict[str, Any]:
         key = self.temper_range_of(consumer)
         if key is None:
             return {}
-        low, high = TEMPER_RANGES[key]
+        low, high = self.settings.temper_ranges[key]
         return {
             "purpose": Purpose.TEMPER,
             "temper_target_c": high,
@@ -361,9 +364,9 @@ class GausSolarManager:
         self._saved_at = dt_util.parse_datetime(saved.get("saved_at") or "")
         ids = {c.id for c in self.consumers}
         self.purposes = {
-            k: v
+            k: temper_range_id(v)
             for k, v in saved.get("purposes", {}).items()
-            if k in ids and v in TEMPER_RANGES
+            if k in ids and temper_range_id(v) is not None
         }
         if self.purposes:
             self.engine = self._new_engine()
@@ -656,7 +659,7 @@ class GausSolarManager:
 
     @callback
     def set_purpose(self, consumer_id: str, temper_range: str | None) -> None:
-        """Charge (None) or Templar in one of TEMPER_RANGES, from the panel.
+        """Charge (None) or Templar in one of the range slots, from the panel.
 
         Raises ValueError for a consumer that cannot temper or an unknown
         range. Works also while stopped (no relay is touched then).
@@ -665,8 +668,10 @@ class GausSolarManager:
         if temper_range is not None:
             if not consumer.can_temper:
                 raise ValueError(f"{consumer.name} cannot temper")
-            if temper_range not in TEMPER_RANGES:
+            range_id = temper_range_id(temper_range)
+            if range_id is None:
                 raise ValueError(f"unknown Templar range {temper_range}")
+            temper_range = range_id
             self.purposes[consumer_id] = temper_range
         else:
             self.purposes.pop(consumer_id, None)
@@ -684,6 +689,24 @@ class GausSolarManager:
                 self._send(command, now)
         self.hass.async_create_task(self._save())
         self._evaluate()
+
+    @callback
+    def save_settings(self, values: dict[str, Any]) -> bool:
+        """New settings from the panel. Raises SettingsError for a bad value.
+
+        Stored in the entry (the base load in its data, the rest in its
+        options), which reloads GausSolar: loads that are ON stay ON.
+        Returns False when nothing changed.
+        """
+        new = Settings.from_dict(values, self.settings)
+        if new == self.settings:
+            return False
+        _LOGGER.info("Settings changed: %s", new)
+        return self.hass.config_entries.async_update_entry(
+            self.entry,
+            data={**self.entry.data, CONF_BASE_LOAD_W: new.base_load_w},
+            options=new.options(),
+        )
 
     def _apply_order(self, order: list[str]) -> None:
         self.engine.reorder(order)
@@ -782,3 +805,12 @@ class GausSolarManager:
 def _service(command: Command) -> str:
     return SERVICE_TURN_ON if command.action is Action.TURN_ON else SERVICE_TURN_OFF
 
+
+def _load_settings(entry: ConfigEntry) -> Settings:
+    """Stored settings; invalid stored values fall back to the defaults."""
+    base = Settings(base_load_w=float(entry.data[CONF_BASE_LOAD_W]))
+    try:
+        return Settings.from_dict(dict(entry.options), base)
+    except SettingsError as err:
+        _LOGGER.warning("Invalid stored setting, using the defaults: %s", err)
+        return base

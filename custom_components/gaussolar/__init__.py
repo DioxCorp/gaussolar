@@ -67,14 +67,20 @@ async def _async_reload(hass: HomeAssistant, entry: GausSolarConfigEntry) -> Non
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: GausSolarConfigEntry) -> bool:
-    """Stop the manager (saves which consumers are DISCHARGED)."""
+    """Stop the manager (saves which consumers are DISCHARGED).
+
+    The panel stays through a reload (it then shows the new state); it goes
+    when GausSolar is disabled or deleted.
+    """
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_stop()
-        async_remove_panel(hass)
+        if entry.disabled_by is not None:
+            async_remove_panel(hass)
     return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: GausSolarConfigEntry) -> None:
     """GausSolar deleted: take its consumers out of the energy dashboard."""
+    async_remove_panel(hass)
     await async_remove_all(hass, entry.entry_id)

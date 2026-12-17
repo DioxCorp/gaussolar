@@ -13,6 +13,8 @@ from gaussolar_engine import (
     Mode,
 )
 
+from tests.engine_config import config as engine_config
+
 T0 = datetime(2026, 12, 12, 12, 0, 0)
 PLENTY = 100_000
 RAD1 = LoadConfig("radiator_1", 1600, priority=1)
@@ -37,7 +39,7 @@ def off(load_id: str) -> Command:
 
 
 def engine(*loads: LoadConfig, **config) -> Engine:
-    return Engine(GlobalConfig(base_load_w=900, **config), loads or (RAD1, RAD2))
+    return Engine(engine_config(base_load_w=900, **config), loads or (RAD1, RAD2))
 
 
 def test_default_mode_is_auto():

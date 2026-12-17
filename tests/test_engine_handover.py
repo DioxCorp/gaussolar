@@ -14,6 +14,8 @@ from gaussolar_engine import (
     Purpose,
 )
 
+from tests.engine_config import config as engine_config
+
 T0 = datetime(2026, 12, 12, 12, 0, 0)
 TON = T0 + timedelta(minutes=10)  # radiator_1 starts here
 PLENTY = 100_000
@@ -56,7 +58,7 @@ ONE_LOAD = 3000
 
 
 def first_running(first: LoadConfig, production: float = ONE_LOAD) -> Engine:
-    engine = Engine(GlobalConfig(base_load_w=BASE), [first, RAD2])
+    engine = Engine(engine_config(base_load_w=BASE), [first, RAD2])
     readings = {first.load_id: reading(), "radiator_2": reading()}
     engine.evaluate(T0, production, readings)
     assert engine.evaluate(TON, production, readings) == [on(first.load_id)]
@@ -90,7 +92,7 @@ def test_templar_reaching_its_target_also_hands_over():
 
 
 def test_forced_load_that_is_full_hands_over():
-    engine = Engine(GlobalConfig(base_load_w=BASE), [RAD1, RAD2])
+    engine = Engine(engine_config(base_load_w=BASE), [RAD1, RAD2])
     readings = {"radiator_1": reading(), "radiator_2": reading()}
     assert engine.set_mode("radiator_1", Mode.FORCED) == [on("radiator_1")]
     engine.evaluate(T0, ONE_LOAD, readings)

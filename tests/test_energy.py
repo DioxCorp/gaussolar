@@ -83,6 +83,7 @@ async def setup(hass: HomeAssistant, *subentries) -> MockConfigEntry:
         domain=DOMAIN,
         unique_id=DOMAIN,
         data={CONF_PRODUCTION_SENSORS: ["sensor.pv"], CONF_BASE_LOAD_W: 600.0},
+        options={"start_delay_min": 10},  # written with the old 10-minute wait
         subentries_data=list(subentries)
         or [consumer("rad1", "Radiador 1"), consumer("rad2", "Radiador 2")],
     )

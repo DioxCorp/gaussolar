@@ -19,6 +19,8 @@ from gaussolar_engine import (
     total_production_w,
 )
 
+from tests.engine_config import config as engine_config
+
 T0 = datetime(2026, 12, 12, 11, 0, 0)
 
 
@@ -28,7 +30,7 @@ def minutes(value: float) -> timedelta:
 
 def make_engine(*loads: LoadConfig, **config) -> Engine:
     config.setdefault("base_load_w", 900)
-    return Engine(GlobalConfig(**config), loads)
+    return Engine(engine_config(**config), loads)
 
 
 RAD1 = LoadConfig("radiator_1", nominal_power_w=1600, priority=1)
@@ -87,7 +89,7 @@ def test_production_needs_at_least_one_sensor():
 def test_global_config_defaults_match_decisions():
     config = GlobalConfig(base_load_w=900)
     assert config.start_margin == 1.25
-    assert config.start_delay == minutes(10)
+    assert config.start_delay == minutes(5)
     assert config.start_dip_tolerance == minutes(1)
     assert config.stop_delay == minutes(1)
     assert config.production_unavailable_timeout == minutes(5)
