@@ -237,6 +237,13 @@
           "forced": "Forzado",
           "off": "Apagado"
         }
+      },
+      "season": {
+        "name": "Modo general",
+        "state": {
+          "heat": "Calor",
+          "cool": "Frío"
+        }
       }
     },
     "climate": {

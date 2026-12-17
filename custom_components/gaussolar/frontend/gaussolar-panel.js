@@ -12,6 +12,13 @@ const TEXT = {
     undo: "Deshacer",
     manage: "Consumidores",
     automatic: "Automático",
+    seasonHeat: "Modo calor",
+    seasonCool: "Modo frío",
+    seasonLabel: "Modo general",
+    seasonHeatText: "Calor: funcionan los acumuladores y los aires acondicionados, en Calor.",
+    seasonCoolText: "Frío: todos los aires pasan a Frío y todos los acumuladores a Apagado. Las cargas resistivas (termo, piscina) siguen igual.",
+    confirmCool: "¿Pasar a modo frío? Todos los aires acondicionados pasarán a Frío y todos los acumuladores a Apagado.",
+    confirmHeat: "¿Pasar a modo calor? Todos los aires acondicionados pasarán a Calor y los acumuladores apagados volverán a Automático.",
     stopped: "Parado",
     automaticText: "GausSolar enciende y apaga los consumidores según el excedente.",
     stoppedText: "GausSolar no toca ningún relé: solo observa y registra lo que haría. Puedes encender los consumidores a mano.",
@@ -112,6 +119,13 @@ const TEXT = {
     undo: "Undo",
     manage: "Consumers",
     automatic: "Automatic",
+    seasonHeat: "Heat mode",
+    seasonCool: "Cool mode",
+    seasonLabel: "Season",
+    seasonHeatText: "Heat: storage heaters and air conditioners (in Heat) run.",
+    seasonCoolText: "Cool: every air conditioner goes to Cool and every storage heater to Off. Resistive loads (water heater, pool) are left alone.",
+    confirmCool: "Switch to cool mode? Every air conditioner goes to Cool and every storage heater to Off.",
+    confirmHeat: "Switch to heat mode? Every air conditioner goes to Heat and storage heaters in Off go back to Automatic.",
     stopped: "Stopped",
     automaticText: "GausSolar switches the consumers on and off with the surplus.",
     stoppedText: "GausSolar touches no relay: it only watches and logs what it would do. You can switch the consumers by hand.",
@@ -302,6 +316,13 @@ li .chip { width: 104px; justify-content: center; padding: 0 8px; flex: none; } 
 @media (max-width: 640px) { .control { grid-column: 1; order: -1; } }
 .control .state { font-size: 20px; font-weight: 500; display: flex; align-items: center; gap: 10px; }
 .control .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--gs-control); }
+.season { display: flex; gap: 0; border: 1px solid var(--gs-border); border-radius: 999px; padding: 3px; align-self: flex-start; }
+.season button { height: 34px; padding: 0 14px; border: none; border-radius: 999px; background: transparent; color: var(--gs-muted); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.season button[aria-pressed="true"] { color: #fff; }
+.season button.heat[aria-pressed="true"] { background: #EA580C; }
+.season button.cool[aria-pressed="true"] { background: #0284C7; }
+.season button:focus-visible { outline: 2px solid var(--gs-primary); outline-offset: 2px; }
+.control .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .control .text { font-size: 14px; color: var(--gs-muted); margin-top: 4px; line-height: 1.4; }
 .pill.stop { border: none; background: #e53935; color: #fff; font-weight: 700; height: 48px; border-radius: 24px; width: 100%; }
 .pill.resume { border: none; background: #43a047; color: #fff; font-weight: 700; height: 48px; border-radius: 24px; width: 100%; }
@@ -554,7 +575,7 @@ class GausSolarPanel extends HTMLElement {
     const control = el(
       "section",
       { class: "card control", "aria-live": "polite", title: data.automatic ? t.automaticText : t.stoppedText },
-      el("div", { class: "state" }, el("span", { class: "dot" }), data.automatic ? t.automatic : t.stopped),
+      el("div", { class: "top" }, el("div", { class: "state" }, el("span", { class: "dot" }), data.automatic ? t.automatic : t.stopped), this._seasonToggle(data, t)),
       data.automatic
         ? el("button", { type: "button", class: "pill stop", onclick: () => this._setAutomatic(false) }, t.stop)
         : el("button", { type: "button", class: "pill resume", onclick: () => { if (confirm(t.confirmResume)) this._setAutomatic(true); } }, t.resume)
@@ -860,6 +881,40 @@ class GausSolarPanel extends HTMLElement {
     this._render();
     // GausSolar reloads: read back what it is now using.
     if (!this._settingsError) setTimeout(() => this._loadSettings(), 1500);
+  }
+
+  _seasonToggle(data, t) {
+    // Heat or Cool for the whole installation; asks before changing.
+    const season = data.season || "heat";
+    const option = (key, icon, label, question) =>
+      el(
+        "button",
+        {
+          type: "button",
+          class: key,
+          "aria-pressed": String(season === key),
+          title: key === "heat" ? t.seasonHeatText : t.seasonCoolText,
+          onclick: () => { if (season !== key && confirm(question)) this._setSeason(key); },
+        },
+        el("span", { "aria-hidden": "true" }, icon),
+        label
+      );
+    return el(
+      "div",
+      { class: "season", role: "group", "aria-label": t.seasonLabel },
+      option("heat", "🔥", t.seasonHeat, t.confirmHeat),
+      option("cool", "❄", t.seasonCool, t.confirmCool)
+    );
+  }
+
+  async _setSeason(season) {
+    try {
+      await this._hass.connection.sendMessagePromise({ type: "gaussolar/set_season", season });
+      this._error = null;
+    } catch (err) {
+      this._error = err && err.message ? err.message : String(err);
+      this._render();
+    }
   }
 
   async _setAutomatic(automatic) {

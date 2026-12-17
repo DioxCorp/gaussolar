@@ -21,7 +21,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import AC_MODES, DOMAIN
+from .const import AC_MODES, DOMAIN, SEASONS
 from .engine import Mode
 from .manager import SIGNAL_UPDATE, GausSolarManager
 from .settings import TEMPER_RANGE_IDS, Settings, SettingsError
@@ -43,6 +43,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_set_mode)
     websocket_api.async_register_command(hass, ws_set_ac_mode)
     websocket_api.async_register_command(hass, ws_set_automatic)
+    websocket_api.async_register_command(hass, ws_set_season)
     websocket_api.async_register_command(hass, ws_log_days)
     websocket_api.async_register_command(hass, ws_log_day)
     websocket_api.async_register_command(hass, ws_history)
@@ -136,6 +137,7 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
         )
     return {
         "automatic": manager.automatic,
+        "season": manager.season,
         "production_w": manager.production_w,
         "committed_power_w": engine.committed_power_w,
         "has_battery": manager.battery_sensor is not None,
@@ -278,6 +280,26 @@ async def ws_set_automatic(
         _not_loaded(connection, msg["id"])
         return
     await manager.async_set_automatic(msg["automatic"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/set_season",
+        vol.Required("season"): vol.In(list(SEASONS)),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_set_season(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Heat or Cool for the whole installation."""
+    manager = _manager(hass)
+    if manager is None:
+        _not_loaded(connection, msg["id"])
+        return
+    manager.set_season(msg["season"])
     connection.send_result(msg["id"])
 
 
