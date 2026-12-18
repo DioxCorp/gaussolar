@@ -399,3 +399,62 @@ async def async_on_change(
 
         (await async_get_manager(hass)).async_listen_updates(relay)
     holder["listener"] = listener
+
+
+# --- Where a consumer's meter hangs from (the form) -------------------------
+
+
+def meter_device(
+    devices: Iterable[Mapping[str, Any]], meter: str | None, counter: str | None
+) -> Mapping[str, Any] | None:
+    """The dashboard device of a meter: by its power sensor or kWh counter."""
+    for device in devices:
+        if (meter and device.get("stat_rate") == meter) or (
+            counter and device.get("stat_consumption") == counter
+        ):
+            return device
+    return None
+
+
+def ancestors(devices: Iterable[Mapping[str, Any]], stat: str) -> set[str]:
+    by_stat = {d.get("stat_consumption"): d for d in devices}
+    seen: set[str] = set()
+    while stat in by_stat and stat not in seen:
+        seen.add(stat)
+        parent = by_stat[stat].get("included_in_stat")
+        if not isinstance(parent, str):
+            break
+        stat = parent
+    return seen
+
+
+async def async_set_parent(
+    hass: HomeAssistant, meter: str | None, counter: str | None, parent: str | None
+) -> bool:
+    """Make the meter's dashboard device hang from ``parent`` (None: from
+    nothing). False if the meter is not in the dashboard or it would make
+    a loop; nothing is changed then."""
+    if "energy" not in hass.config.components:
+        return False
+    from homeassistant.components.energy.data import async_get_manager
+
+    energy = await async_get_manager(hass)
+    devices = [dict(d) for d in ((energy.data or {}).get("device_consumption") or [])]
+    device = meter_device(devices, meter, counter)
+    if device is None:
+        return False
+    stat = device["stat_consumption"]
+    if (device.get("included_in_stat") or None) == (parent or None):
+        return True
+    if parent and (
+        parent not in {d.get("stat_consumption") for d in devices}
+        or stat in ancestors(devices, parent)
+    ):
+        return False
+    if parent:
+        device["included_in_stat"] = parent
+    else:
+        device.pop("included_in_stat", None)
+    await energy.async_update({"device_consumption": devices})
+    _LOGGER.info("Energy dashboard: %s now hangs from %s", device.get("name") or stat, parent or "nothing")
+    return True

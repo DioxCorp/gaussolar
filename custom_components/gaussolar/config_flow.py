@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
 from typing import Any
 
 import voluptuous as vol
@@ -30,6 +31,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 
 from .const import (
+    AC_MULTISPLIT,
     AC_SINGLE,
     AC_SYSTEMS,
     CONF_AC_SYSTEM,
@@ -356,6 +358,30 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
 
 # --- Consumers (config subentries) -----------------------------------------
 #
+# Air conditioners: after the thermostat, a multisplit indoor unit picks an
+# outdoor unit already set up (its meter and circuit come with it) or a
+# new one; a new one, or a single unit, then gets its meter (a device of
+# the Energy dashboard, or any power sensor). Every consumer ends with the
+# dashboard device it hangs from (its circuit), changed in the dashboard
+# too when its meter is there.
+
+CONF_AC_MACHINE = "ac_machine"
+CONF_ENERGY_METER = "energy_meter"
+CONF_OTHER_METER = "other_meter"
+NEW_MACHINE = "new"
+NEW_MACHINE_LABEL = {"es": "Una máquina exterior nueva", "en": "A new outdoor unit"}
+NO_METER_LABEL = {"es": "Sin medidor", "en": "No meter"}
+IN_ENERGY_TEXT = {
+    "es": "Su medidor ya está en el panel de Energía como «{meter}»: lo que elijas aquí se cambia también allí.",
+    "en": "Its meter is already in the Energy dashboard as \"{meter}\": what you choose here is changed there too.",
+}
+NOT_IN_ENERGY_TEXT = {
+    "es": "GausSolar lo añadirá al panel de Energía dentro del que elijas.",
+    "en": "GausSolar will add it to the Energy dashboard inside the one you choose.",
+}
+# Words that make a dashboard device look like an air conditioner's meter.
+_AC_WORDS = {"split", "aire", "aires", "ac", "aa", "clima", "climatizacion", "hvac", "air", "multisplit"}
+#
 # The form only asks how an appliance is wired, starting from its Home
 # Assistant device:
 #   1. type, name, area and device, and whether to measure its power now
@@ -557,7 +583,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             suggested[CONF_SWITCH] = switches[0]
         if self._is_ac:
             # Its meter is rarely on its own device (a clamp on the outdoor
-            # unit, maybe shared by a multisplit): chosen by hand.
+            # unit, maybe shared by a multisplit): asked on its own screen.
             suggested[CONF_AC_SYSTEM] = self._previous.get(CONF_AC_SYSTEM, AC_SINGLE)
         else:
             meters = _device_sensors(
@@ -565,7 +591,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             )
             if meters:
                 suggested[CONF_POWER_SENSOR] = meters[0]
-        for key in (CONF_NOMINAL_POWER_W, CONF_ENERGY_PARENT):
+        for key in (CONF_NOMINAL_POWER_W,):
             if key in self._previous:
                 suggested[key] = self._previous[key]
         return suggested
@@ -613,11 +639,6 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 )
                 if error:
                     errors[CONF_POWER_SENSOR] = error
-            parent = user_input.get(CONF_ENERGY_PARENT)
-            if parent and meter:
-                own = find_counter(self.hass, meter)
-                if own is not None and own.entity_id == parent:
-                    errors[CONF_ENERGY_PARENT] = "parent_is_own_counter"
             power = float(user_input.get(CONF_NOMINAL_POWER_W) or 0)
             if CONF_NOMINAL_POWER_W not in user_input:
                 errors[CONF_NOMINAL_POWER_W] = "nominal_power_required"
@@ -633,17 +654,23 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                         ),
                     }
                 )
-                if meter:
-                    self._data[CONF_POWER_SENSOR] = meter
                 if self._is_ac:
                     self._data[CONF_AC_SYSTEM] = user_input.get(
                         CONF_AC_SYSTEM, AC_SINGLE
                     )
-                if parent:
-                    self._data[CONF_ENERGY_PARENT] = parent
+                    if (
+                        self._data[CONF_AC_SYSTEM] == AC_MULTISPLIT
+                        and self._machines()
+                    ):
+                        return await self.async_step_ac_machine()
+                    return await self.async_step_ac_meter()
+                if meter:
+                    self._data[CONF_POWER_SENSOR] = meter
+                else:
+                    self._data.pop(CONF_POWER_SENSOR, None)
                 if self._data[CONF_KIND] == KIND_STORAGE_HEATER:
                     return await self.async_step_internal_probe()
-                return self._finish()
+                return await self.async_step_circuit()
         fields: dict[Any, Any] = {
             vol.Required(CONF_SWITCH): selector.EntitySelector(
                 selector.EntitySelectorConfig(
@@ -661,14 +688,16 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                     )
                 )
             )
+        if not self._is_ac:
+            # An air conditioner's meter is asked on its own screen.
+            fields[vol.Optional(CONF_POWER_SENSOR)] = selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain="sensor", device_class=SensorDeviceClass.POWER
+                )
+            )
         schema = vol.Schema(
             {
                 **fields,
-                vol.Optional(CONF_POWER_SENSOR): selector.EntitySelector(
-                    selector.EntitySelectorConfig(
-                        domain="sensor", device_class=SensorDeviceClass.POWER
-                    )
-                ),
                 vol.Optional(CONF_NOMINAL_POWER_W): selector.NumberSelector(
                     selector.NumberSelectorConfig(
                         min=0,
@@ -676,11 +705,6 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                         step=1,
                         unit_of_measurement="W",
                         mode=selector.NumberSelectorMode.BOX,
-                    )
-                ),
-                vol.Optional(CONF_ENERGY_PARENT): selector.EntitySelector(
-                    selector.EntitySelectorConfig(
-                        domain="sensor", device_class=SensorDeviceClass.ENERGY
                     )
                 ),
             }
@@ -885,7 +909,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 self._data[CONF_MAX_ROOM_TEMP_C] = float(
                     self._previous.get(CONF_MAX_ROOM_TEMP_C, DEFAULT_MAX_ROOM_TEMP_C)
                 )
-                return self._finish()
+                return await self.async_step_circuit()
         suggested: dict[str, Any] = {}
         own = self._previous.get(CONF_ROOM_TEMP_SENSOR)
         if own and own not in blocked:
@@ -923,6 +947,244 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             ),
             errors=errors,
             description_placeholders={"name": self._data[CONF_NAME]},
+        )
+
+    # -- air conditioners: outdoor unit (multisplit) and meter -----------------
+
+    def _machines(self) -> dict[str, list[str]]:
+        """Outdoor units of the other multisplit consumers, by their meter
+        ("" = none), with the names of their indoor units."""
+        machines: dict[str, list[str]] = {}
+        for sub in self._other_consumers():
+            if (
+                sub.data.get(CONF_KIND) == KIND_AIR_CONDITIONER
+                and sub.data.get(CONF_AC_SYSTEM) == AC_MULTISPLIT
+            ):
+                machines.setdefault(sub.data.get(CONF_POWER_SENSOR) or "", []).append(sub.title)
+        return machines
+
+    def _machine_unit(self, meter: str) -> dict[str, Any]:
+        return next(
+            sub.data
+            for sub in self._other_consumers()
+            if sub.data.get(CONF_AC_SYSTEM) == AC_MULTISPLIT
+            and (sub.data.get(CONF_POWER_SENSOR) or "") == meter
+        )
+
+    async def _energy_devices(self) -> list[dict[str, Any]]:
+        try:
+            return await energy.async_devices(self.hass)
+        except Exception:  # noqa: BLE001 - not an API meant for integrations
+            return []
+
+    def _label(self, entity_id: str, devices: list[dict[str, Any]]) -> str:
+        """A meter as the user knows it: its name in the dashboard."""
+        device = energy.meter_device(devices, entity_id, None)
+        if device and device.get("name"):
+            return str(device["name"])
+        state = self.hass.states.get(entity_id)
+        return state.name if state else entity_id
+
+    async def async_step_ac_machine(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Multisplit: one of the outdoor units already set up, or a new one.
+        Its meter and circuit belong to the outdoor unit: asked once."""
+        machines = self._machines()
+        if user_input is not None:
+            choice = user_input[CONF_AC_MACHINE]
+            if choice == NEW_MACHINE:
+                return await self.async_step_ac_meter()
+            meter = choice.removeprefix("m:")
+            unit = self._machine_unit(meter)
+            for key in (CONF_POWER_SENSOR, CONF_ENERGY_PARENT):
+                if unit.get(key):
+                    self._data[key] = unit[key]
+                else:
+                    self._data.pop(key, None)
+            return self._finish()
+        devices = await self._energy_devices()
+        language = "es" if self.hass.config.language.startswith("es") else "en"
+        options = [
+            selector.SelectOptionDict(
+                value=f"m:{meter}",
+                label=(self._label(meter, devices) if meter else NO_METER_LABEL[language])
+                + " · "
+                + ", ".join(units),
+            )
+            for meter, units in machines.items()
+        ]
+        options.append(selector.SelectOptionDict(value=NEW_MACHINE, label=NEW_MACHINE_LABEL[language]))
+        previous = self._previous.get(CONF_POWER_SENSOR) or ""
+        default = f"m:{previous}" if self._previous and previous in machines else options[0]["value"]
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_AC_MACHINE, default=default): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=options, mode=selector.SelectSelectorMode.LIST
+                    )
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="ac_machine",
+            data_schema=schema,
+            description_placeholders={"name": self._data[CONF_NAME]},
+        )
+
+    def _guess_ac_meter(self, devices: list[dict[str, Any]]) -> str | None:
+        """The dashboard device in the air conditioner's room that looks like
+        one (split, aire, AC...), if there is exactly one."""
+        registry = er.async_get(self.hass)
+        devreg = dr.async_get(self.hass)
+        own = devreg.async_get(self._data[CONF_DEVICE])
+        area = self._data.get(CONF_AREA) or (own.area_id if own else None)
+        if area is None:
+            return None
+        found = []
+        for device in devices:
+            meter = device.get("stat_rate")
+            entry = registry.async_get(meter) if meter else None
+            if entry is None:
+                continue
+            meter_area = entry.area_id
+            if meter_area is None and entry.device_id:
+                parent = devreg.async_get(entry.device_id)
+                meter_area = parent.area_id if parent else None
+            words = _AC_WORDS & (
+                set(re.split(r"[^a-z0-9]+", str(device.get("name") or "").lower()))
+                | set(re.split(r"[^a-z0-9]+", meter.lower()))
+            )
+            if meter_area == area and words:
+                found.append(meter)
+        return found[0] if len(found) == 1 else None
+
+    async def async_step_ac_meter(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The meter of the outdoor unit: a device of the Energy dashboard, or
+        any power sensor."""
+        devices = await self._energy_devices()
+        # Meters of other air conditioners' outdoor units: not this one's.
+        others = {
+            sub.data[CONF_POWER_SENSOR]
+            for sub in self._other_consumers()
+            if sub.data.get(CONF_KIND) == KIND_AIR_CONDITIONER and sub.data.get(CONF_POWER_SENSOR)
+        }
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            listed = user_input.get(CONF_ENERGY_METER)
+            other = user_input.get(CONF_OTHER_METER)
+            if listed and other and listed != other:
+                errors["base"] = "meter_choose_one"
+            meter = listed or other
+            if other and not errors:
+                error = _check_unit(self.hass, other, POWER_UNITS, "invalid_power_unit")
+                if error:
+                    errors[CONF_OTHER_METER] = error
+            if meter and meter in others and not errors:
+                errors["base"] = "meter_of_other_machine"
+            if not errors:
+                if meter:
+                    self._data[CONF_POWER_SENSOR] = meter
+                else:
+                    self._data.pop(CONF_POWER_SENSOR, None)
+                return await self.async_step_circuit()
+        options = [
+            selector.SelectOptionDict(value=str(d["stat_rate"]), label=str(d.get("name") or d["stat_rate"]))
+            for d in devices
+            if d.get("stat_rate") and d["stat_rate"] not in others
+        ]
+        listed_meters = {o["value"] for o in options}
+        fields: dict[Any, Any] = {}
+        if options:
+            fields[vol.Optional(CONF_ENERGY_METER)] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=options, mode=selector.SelectSelectorMode.DROPDOWN
+                )
+            )
+        fields[vol.Optional(CONF_OTHER_METER)] = selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor", device_class=SensorDeviceClass.POWER
+            )
+        )
+        suggested: dict[str, Any] = {}
+        previous = self._previous.get(CONF_POWER_SENSOR) if self._previous else None
+        if user_input is not None:
+            suggested = user_input
+        elif previous:
+            key = CONF_ENERGY_METER if previous in listed_meters else CONF_OTHER_METER
+            suggested[key] = previous
+        else:
+            guess = self._guess_ac_meter(devices)
+            if guess in listed_meters:
+                suggested[CONF_ENERGY_METER] = guess
+        return self.async_show_form(
+            step_id="ac_meter",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), suggested),
+            errors=errors,
+            description_placeholders={"name": self._data[CONF_NAME]},
+        )
+
+    # -- where it hangs from in the Energy dashboard (its circuit) ---------------
+
+    async def async_step_circuit(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """The dashboard device that already measures this consumer with
+        others (a floor, a line): its circuit. If its meter is in the
+        dashboard, a change here changes it there too."""
+        devices = await self._energy_devices()
+        meter = self._data.get(CONF_POWER_SENSOR)
+        counter_entry = find_counter(self.hass, meter) if meter else None
+        counter = counter_entry.entity_id if counter_entry else None
+        own = energy.meter_device(devices, meter, counter)
+        own_stat = own.get("stat_consumption") if own else None
+        options = [
+            selector.SelectOptionDict(
+                value=str(d["stat_consumption"]),
+                label=str(d.get("name") or d["stat_consumption"]),
+            )
+            for d in devices
+            if d.get("stat_consumption")
+            and d["stat_consumption"] != own_stat
+            # Not one of the devices inside it: that would be a loop.
+            and not (own_stat and own_stat in energy.ancestors(devices, str(d["stat_consumption"])))
+        ]
+        if user_input is not None or not options:
+            parent = (user_input or {}).get(CONF_ENERGY_PARENT) or None
+            if parent:
+                self._data[CONF_ENERGY_PARENT] = parent
+            else:
+                self._data.pop(CONF_ENERGY_PARENT, None)
+            if own is not None and user_input is not None:
+                await energy.async_set_parent(self.hass, meter, counter, parent)
+            return self._finish()
+        if own is not None:
+            current = own.get("included_in_stat")
+        else:
+            current = self._previous.get(CONF_ENERGY_PARENT) if self._previous else None
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_ENERGY_PARENT): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=options, mode=selector.SelectSelectorMode.DROPDOWN
+                    )
+                )
+            }
+        )
+        language = "es" if self.hass.config.language.startswith("es") else "en"
+        return self.async_show_form(
+            step_id="circuit",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {CONF_ENERGY_PARENT: current} if current else {}
+            ),
+            description_placeholders={
+                "name": self._data[CONF_NAME],
+                "in_energy": (IN_ENERGY_TEXT[language].format(meter=own.get("name") or own_stat))
+                if own is not None
+                else NOT_IN_ENERGY_TEXT[language],
+            },
         )
 
     # -- finish -----------------------------------------------------------
