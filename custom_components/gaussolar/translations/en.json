@@ -3,35 +3,26 @@
     "step": {
       "user": {
         "title": "GausSolar",
-        "description": "Choose where GausSolar reads solar production and battery, and the house's fixed base load. Loads are added later.",
+        "description": "General data of the installation. Prefilled with what the Home Assistant Energy dashboard uses (inverters, grid meter and battery). If you keep them, GausSolar follows the Energy dashboard: when you change it, GausSolar picks it up on restart. Circuits and consumers are added afterwards, from GausSolar's page.",
         "data": {
-          "use_energy_dashboard": "Use the Energy dashboard",
           "production_sensors": "Solar production sensors",
           "battery_sensor": "Battery state of charge sensor (optional)",
           "base_load_w": "Base load",
           "grid_sensor": "Grid meter (optional)",
-          "weather_entity": "Weather forecast (optional)",
-          "cheap_grid_entity": "Loads on cheap grid (optional)",
-          "stop_loads_entity": "Stop loads (optional)",
-          "cycle_reset_entity": "Next cycle reset (optional)"
+          "weather_entity": "Weather forecast (optional)"
         },
         "data_description": {
-          "use_energy_dashboard": "Takes the solar production (every inverter), the grid meter and the battery from the ones the Home Assistant Energy dashboard uses, and reads them again whenever it changes (for example, when an inverter is added). When ticked, the next three fields are not used.",
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
           "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
           "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
-          "grid_sensor": "Power drawn from the grid (the utility meter), in W or kW: positive when taking from the grid, negative when sending to it. With it and the contracted power (panel Settings tab), GausSolar never starts what does not fit and cuts within seconds if it goes over.",
-          "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset and the next one are forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset (and the ones that filled up go back to Forced), so you do not have to force them every day without sun.",
-          "cheap_grid_entity": "A binary sensor from a price-based control source. On: GausSolar may run storage heaters in Charge and resistive loads in Automatic on the grid, in priority order and within the contracted power (needs the grid meter). When it goes off, whatever the sun does not cover is switched off. Unavailable = off.",
-          "stop_loads_entity": "A binary sensor from a price-based control source. On (price peak): GausSolar switches everything off except the air conditioners, forced loads too, and starts nothing; afterwards, forced loads come back on. Unavailable = off.",
-          "cycle_reset_entity": "A date and time sensor. GausSolar runs the cycle reset at that time instead of 06:00. Without a valid value, back to 06:00."
+          "grid_sensor": "Power drawn from the grid (the main meter), in W or kW: positive when taking from the grid, negative when sending to it. Needed for the contracted power: GausSolar starts nothing that does not fit and cuts within seconds when it is exceeded.",
+          "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset and the next one are forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset (and the ones that filled up go back to Forced), so you do not have to force them every day without sun."
         }
       },
       "reconfigure": {
         "title": "Change GausSolar global inputs",
-        "description": "Change the production sensors, the battery sensor or the base load.",
+        "description": "Change the sensors, the weather forecast, the base load or the price-based control source.",
         "data": {
-          "use_energy_dashboard": "Use the Energy dashboard",
           "production_sensors": "Solar production sensors",
           "battery_sensor": "Battery state of charge sensor (optional)",
           "base_load_w": "Base load",
@@ -42,20 +33,22 @@
           "cycle_reset_entity": "Next cycle reset (optional)"
         },
         "data_description": {
-          "use_energy_dashboard": "Takes the solar production (every inverter), the grid meter and the battery from the ones the Home Assistant Energy dashboard uses, and reads them again whenever it changes (for example, when an inverter is added). When ticked, the next three fields are not used.",
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
           "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
           "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
-          "grid_sensor": "Power drawn from the grid (the utility meter), in W or kW: positive when taking from the grid, negative when sending to it. With it and the contracted power (panel Settings tab), GausSolar never starts what does not fit and cuts within seconds if it goes over.",
+          "grid_sensor": "Power drawn from the grid (the main meter), in W or kW: positive when taking from the grid, negative when sending to it. Needed for the contracted power: GausSolar starts nothing that does not fit and cuts within seconds when it is exceeded.",
           "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset and the next one are forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset (and the ones that filled up go back to Forced), so you do not have to force them every day without sun.",
           "cheap_grid_entity": "A binary sensor from a price-based control source. On: GausSolar may run storage heaters in Charge and resistive loads in Automatic on the grid, in priority order and within the contracted power (needs the grid meter). When it goes off, whatever the sun does not cover is switched off. Unavailable = off.",
           "stop_loads_entity": "A binary sensor from a price-based control source. On (price peak): GausSolar switches everything off except the air conditioners, forced loads too, and starts nothing; afterwards, forced loads come back on. Unavailable = off.",
           "cycle_reset_entity": "A date and time sensor. GausSolar runs the cycle reset at that time instead of 06:00. Without a valid value, back to 06:00."
         }
       },
-      "circuits": {
-        "title": "Circuits",
-        "description": "In the Energy dashboard these devices hold others: each one is a circuit (a floor, a line) with a meter of its own. Give each one its breaker's limit in amperes; 0 = no limit. GausSolar starts no consumer of the circuit that would take it above that limit and, if it goes over for a few seconds, switches consumers of that circuit off. The consumers of each circuit are taken from the Energy dashboard.\n\n{circuits}"
+      "contract": {
+        "title": "Contracted power",
+        "description": "The power contracted with the utility. GausSolar starts nothing that would exceed it and, if it is exceeded, cuts loads within seconds. Empty or 0 = no limit. It can be changed later in the panel's Settings tab.",
+        "data": {
+          "contracted_power_w": "Contracted power"
+        }
       }
     },
     "error": {
@@ -64,8 +57,7 @@
       "entity_not_found": "The selected sensor does not exist.",
       "invalid_power_unit": "Production sensors must report W or kW.",
       "invalid_battery_unit": "The battery sensor must report %.",
-      "grid_is_production": "The grid meter cannot be one of the production sensors.",
-      "energy_no_solar_power": "The Energy dashboard has no solar source with a power sensor. Add one there or choose the production sensors here."
+      "grid_is_production": "The grid meter cannot be one of the production sensors."
     },
     "abort": {
       "already_configured": "GausSolar is already configured.",
@@ -202,12 +194,12 @@
         },
         "circuit": {
           "title": "Circuit it hangs from",
-          "description": "Is there a bigger meter that already measures \"{name}\" together with others (a floor, a line, its own circuit from the panel)? Choose it; otherwise leave it empty. That circuit is used for the current limit. {in_energy}",
+          "description": "Which circuit feeds \"{name}\"? Choose \"None\" if it comes straight from the main panel. In the Energy dashboard it goes inside that circuit.",
           "data": {
-            "energy_parent": "Hangs from"
+            "circuit": "Hangs from"
           },
           "data_description": {
-            "energy_parent": "The Energy dashboard devices. What counts is where the cable comes from, not where the appliance is: an air conditioner with its own circuit from the panel does not hang from the floor its indoor unit is on."
+            "circuit": "The circuits you added in GausSolar. What counts is where the cable comes from, not where the appliance is: an air conditioner with its own circuit from the main panel does not hang from the floor its indoor unit is on."
           }
         }
       },
@@ -231,6 +223,50 @@
       },
       "progress": {
         "measuring": "Measuring the consumption of “{name}”: the relay is on for about 20 seconds…"
+      }
+    },
+    "circuit": {
+      "initiate_flow": {
+        "user": "Add circuit",
+        "reconfigure": "Edit circuit"
+      },
+      "entry_type": "Circuit",
+      "step": {
+        "user": {
+          "title": "Circuit",
+          "description": "A circuit is a line with its own breaker that feeds several consumers (a floor, the garage, the car charger), measured with a clamp. GausSolar starts nothing on that circuit that would take it over its current and, if it is over for a few seconds, cuts loads on it. If its meter has an energy counter, GausSolar adds it to the Energy dashboard.",
+          "data": {
+            "name": "Name",
+            "sensor": "Sensor measuring the circuit",
+            "limit_a": "Breaker rating"
+          },
+          "data_description": {
+            "sensor": "The clamp's current (A) or power (W or kW). Power is turned into amperes with the same meter's voltage, or 230 V.",
+            "limit_a": "The rating of the line's breaker, in amperes."
+          }
+        },
+        "reconfigure": {
+          "title": "Circuit",
+          "description": "A circuit is a line with its own breaker that feeds several consumers (a floor, the garage, the car charger), measured with a clamp. GausSolar starts nothing on that circuit that would take it over its current and, if it is over for a few seconds, cuts loads on it. If its meter has an energy counter, GausSolar adds it to the Energy dashboard.",
+          "data": {
+            "name": "Name",
+            "sensor": "Sensor measuring the circuit",
+            "limit_a": "Breaker rating"
+          },
+          "data_description": {
+            "sensor": "The clamp's current (A) or power (W or kW). Power is turned into amperes with the same meter's voltage, or 230 V.",
+            "limit_a": "The rating of the line's breaker, in amperes."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "name_in_use": "There is already a circuit with that name.",
+        "entity_not_found": "The chosen sensor does not exist.",
+        "circuit_sensor_required": "Choose the sensor measuring the circuit.",
+        "invalid_circuit_unit": "The sensor must measure current (A) or power (W or kW).",
+        "circuit_sensor_in_use": "That sensor already measures another circuit.",
+        "circuit_limit_required": "Enter the breaker rating."
       }
     }
   },

@@ -8,6 +8,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -117,7 +118,7 @@ async def test_reset_time_from_the_source(hass, freezer, relays):
     assert manager.mode_of(rad1) is Mode.AUTO
 
 
-async def test_form_proposes_the_control_source_entities(hass: HomeAssistant):
+async def test_setup_takes_the_control_source_entities(hass: HomeAssistant):
     registry = er.async_get(hass)
     for domain, key in (
         ("binary_sensor", "cheap_grid_loads"),
@@ -127,16 +128,14 @@ async def test_form_proposes_the_control_source_entities(hass: HomeAssistant):
         registry.async_get_or_create(
             domain, "some_price_source", key, translation_key=key, suggested_object_id=key
         )
+    hass.states.async_set("sensor.pv1", "0", {"unit_of_measurement": "W"})
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
-    suggested = {
-        str(key): key.description["suggested_value"]
-        for key in result["data_schema"].schema
-        if key.description and "suggested_value" in key.description
-    }
-    assert suggested == {
-        CONF_CHEAP_GRID_ENTITY: CHEAP,
-        CONF_STOP_LOADS_ENTITY: STOP,
-        CONF_RESET_ENTITY: RESET,
-    }
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"production_sensors": ["sensor.pv1"], "base_load_w": 600}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_CHEAP_GRID_ENTITY] == CHEAP
+    assert result["data"][CONF_STOP_LOADS_ENTITY] == STOP
+    assert result["data"][CONF_RESET_ENTITY] == RESET

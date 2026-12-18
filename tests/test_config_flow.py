@@ -94,8 +94,15 @@ async def test_grid_sensor_is_optional_and_stored(hass: HomeAssistant):
         hass,
         {CONF_PRODUCTION_SENSORS: ["sensor.pv1"], CONF_BASE_LOAD_W: 600, CONF_GRID_SENSOR: "sensor.pv2"},
     )
+    # With a grid meter, the last step asks the contracted power.
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "contract"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"contracted_power_w": 4400}
+    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_GRID_SENSOR] == "sensor.pv2"
+    assert result["options"] == {"contracted_power_w": 4400.0}
 
 
 @pytest.mark.parametrize(
@@ -176,7 +183,7 @@ async def test_only_one_instance(hass: HomeAssistant):
     MockConfigEntry(domain=DOMAIN, unique_id=DOMAIN, data={}).add_to_hass(hass)
     result = await start(hass)
     assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "already_configured"
+    assert result["reason"] == "single_instance_allowed"
 
 
 async def test_reconfigure_adds_an_inverter_and_changes_base_load(

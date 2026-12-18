@@ -1,8 +1,11 @@
 """Config flow for GausSolar.
 
 The config entry (single instance) holds the global inputs: production
-sensor(s), an optional battery state-of-charge sensor and the fixed base
-load. Each load ("consumidor") is a config subentry of type "consumer".
+sensor(s), grid meter, battery state-of-charge sensor, weather and the
+fixed base load, prefilled with what the Energy dashboard uses; then the
+contracted power. Each load ("consumidor") is a config subentry of type
+"consumer"; each circuit (a meter on a line feeding several consumers) one
+of type "circuit".
 """
 
 from __future__ import annotations
@@ -46,8 +49,12 @@ from .const import (
     CONF_STOP_LOADS_ENTITY,
     CONF_RESET_ENTITY,
     CONTROL_SOURCE_KEYS,
-    CONF_CIRCUITS,
+    CONF_CIRCUIT,
+    CONF_CIRCUIT_SENSOR,
+    CONF_LIMIT_A,
+    CURRENT_UNITS,
     MAX_CIRCUIT_A,
+    SUBENTRY_CIRCUIT,
     CONF_CUTOFF_PCT,
     CONF_ENERGY_PARENT,
     CONF_MEASURE,
@@ -78,43 +85,45 @@ from .const import (
     TEMPERATURE_UNIT,
 )
 from . import energy
-from .circuits import Circuit, find_circuits
 from .energy import find_counter
 from .power_test import NO_CONSUMPTION_W, async_measure
 
 
+def _power_sensor(**extra: Any) -> selector.EntitySelector:
+    return selector.EntitySelector(
+        selector.EntitySelectorConfig(
+            domain="sensor", device_class=SensorDeviceClass.POWER, **extra
+        )
+    )
+
+
+# Setup: the sensors (prefilled with the Energy dashboard's), the weather
+# and the base load.
+SOURCES: dict[Any, Any] = {
+    vol.Optional(CONF_PRODUCTION_SENSORS): _power_sensor(multiple=True),
+    vol.Optional(CONF_GRID_SENSOR): _power_sensor(),
+    vol.Optional(CONF_BATTERY_SENSOR): selector.EntitySelector(
+        selector.EntitySelectorConfig(domain="sensor", device_class=SensorDeviceClass.BATTERY)
+    ),
+    vol.Optional(CONF_WEATHER_ENTITY): selector.EntitySelector(
+        selector.EntitySelectorConfig(domain="weather")
+    ),
+    vol.Required(CONF_BASE_LOAD_W): selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0,
+            max=MAX_BASE_LOAD_W,
+            step=10,
+            unit_of_measurement="W",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    ),
+}
+SETUP_SCHEMA = vol.Schema(SOURCES)
+# Reconfigure: the same, and the price-based control source (set up on its
+# own when an integration publishing it is installed).
 SCHEMA = vol.Schema(
     {
-        vol.Optional(CONF_USE_ENERGY): selector.BooleanSelector(),
-        vol.Optional(CONF_PRODUCTION_SENSORS): selector.EntitySelector(
-            selector.EntitySelectorConfig(
-                domain="sensor",
-                device_class=SensorDeviceClass.POWER,
-                multiple=True,
-            )
-        ),
-        vol.Optional(CONF_BATTERY_SENSOR): selector.EntitySelector(
-            selector.EntitySelectorConfig(
-                domain="sensor", device_class=SensorDeviceClass.BATTERY
-            )
-        ),
-        vol.Required(CONF_BASE_LOAD_W): selector.NumberSelector(
-            selector.NumberSelectorConfig(
-                min=0,
-                max=MAX_BASE_LOAD_W,
-                step=10,
-                unit_of_measurement="W",
-                mode=selector.NumberSelectorMode.BOX,
-            )
-        ),
-        vol.Optional(CONF_GRID_SENSOR): selector.EntitySelector(
-            selector.EntitySelectorConfig(
-                domain="sensor", device_class=SensorDeviceClass.POWER
-            )
-        ),
-        vol.Optional(CONF_WEATHER_ENTITY): selector.EntitySelector(
-            selector.EntitySelectorConfig(domain="weather")
-        ),
+        **SOURCES,
         vol.Optional(CONF_CHEAP_GRID_ENTITY): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="binary_sensor")
         ),
@@ -126,6 +135,20 @@ SCHEMA = vol.Schema(
                 domain="sensor", device_class=SensorDeviceClass.TIMESTAMP
             )
         ),
+    }
+)
+CONF_CONTRACTED_POWER_W = "contracted_power_w"
+CONTRACT_SCHEMA = vol.Schema(
+    {
+        vol.Optional(CONF_CONTRACTED_POWER_W): selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0,
+                max=100_000,
+                step=100,
+                unit_of_measurement="W",
+                mode=selector.NumberSelectorMode.BOX,
+            )
+        )
     }
 )
 
@@ -148,30 +171,36 @@ def _unit_of(hass: HomeAssistant, entity_id: str) -> str | None:
 
     The registry keeps the unit even while the sensor is unavailable.
     """
-    entry = er.async_get(hass).async_get(entity_id)
-    if entry is not None and entry.unit_of_measurement:
-        return entry.unit_of_measurement
-    state = hass.states.get(entity_id)
-    if state is None:
-        return None
-    return state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    return energy.unit_of(hass, entity_id)
 
 
-async def _async_validate(
-    hass: HomeAssistant, user_input: dict[str, Any]
-) -> dict[str, str]:
-    """With the Energy dashboard: it must have a solar power sensor (its
-    grid and battery are optional); the sensors chosen here are ignored.
-    Otherwise every chosen entity must exist and have a usable unit."""
-    if not user_input.get(CONF_USE_ENERGY):
-        return _validate(hass, user_input)
+async def _energy_sources(hass: HomeAssistant) -> dict[str, Any]:
     try:
-        sources = await energy.async_sources(hass)
+        return await energy.async_sources(hass)
     except Exception:  # noqa: BLE001 - not an API meant for integrations
-        sources = {"production": []}
-    if not sources["production"]:
-        return {CONF_USE_ENERGY: "energy_no_solar_power"}
-    return {}
+        return energy.sources_from_prefs([])
+
+
+def _from_energy(sources: dict[str, Any]) -> dict[str, Any]:
+    """The dashboard's sensors as form values."""
+    values: dict[str, Any] = {}
+    if sources["production"]:
+        values[CONF_PRODUCTION_SENSORS] = list(sources["production"])
+    if sources["grid"]:
+        values[CONF_GRID_SENSOR] = sources["grid"]
+    if sources["battery"]:
+        values[CONF_BATTERY_SENSOR] = sources["battery"]
+    return values
+
+
+def _same_as_energy(user_input: dict[str, Any], sources: dict[str, Any]) -> bool:
+    """The user kept the dashboard's sensors: GausSolar follows the
+    dashboard from then on (read again when it changes)."""
+    return bool(sources["production"]) and (
+        set(user_input.get(CONF_PRODUCTION_SENSORS) or []) == set(sources["production"])
+        and (user_input.get(CONF_GRID_SENSOR) or None) == sources["grid"]
+        and (user_input.get(CONF_BATTERY_SENSOR) or None) == sources["battery"]
+    )
 
 
 def _validate(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]:
@@ -212,16 +241,15 @@ def _validate(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]
     return errors
 
 
-def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
+def _clean(user_input: dict[str, Any], sources: dict[str, Any]) -> dict[str, Any]:
     data: dict[str, Any] = {CONF_BASE_LOAD_W: float(user_input[CONF_BASE_LOAD_W])}
-    if user_input.get(CONF_USE_ENERGY):
+    if _same_as_energy(user_input, sources):
         data[CONF_USE_ENERGY] = True
     else:
         data[CONF_PRODUCTION_SENSORS] = list(user_input[CONF_PRODUCTION_SENSORS])
-        if user_input.get(CONF_BATTERY_SENSOR):
-            data[CONF_BATTERY_SENSOR] = user_input[CONF_BATTERY_SENSOR]
-        if user_input.get(CONF_GRID_SENSOR):
-            data[CONF_GRID_SENSOR] = user_input[CONF_GRID_SENSOR]
+        for key in (CONF_BATTERY_SENSOR, CONF_GRID_SENSOR):
+            if user_input.get(key):
+                data[key] = user_input[key]
     for key in (CONF_WEATHER_ENTITY, *CONTROL_SOURCE):
         if user_input.get(key):
             data[key] = user_input[key]
@@ -238,122 +266,167 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_CONSUMER: ConsumerSubentryFlow}
+        return {
+            SUBENTRY_CONSUMER: ConsumerSubentryFlow,
+            SUBENTRY_CIRCUIT: CircuitSubentryFlow,
+        }
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
+        sources = await _energy_sources(self.hass)
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = await _async_validate(self.hass, user_input)
+            errors = _validate(self.hass, user_input)
             if not errors:
-                self._data = _clean(user_input)
-                return await self._ask_circuits({})
+                self._data = _clean(user_input, sources)
+                # A price-based control source already installed is used.
+                self._data.update(_control_source_suggestions(self.hass))
+                if not user_input.get(CONF_GRID_SENSOR):
+                    return self.async_create_entry(title="GausSolar", data=self._data)
+                return await self.async_step_contract()
         suggested = user_input
         if suggested is None:
-            suggested = _control_source_suggestions(self.hass)
-            if await self._energy_has_solar():
-                suggested[CONF_USE_ENERGY] = True
+            suggested = _from_energy(sources)
+            weather = sorted(self.hass.states.async_entity_ids("weather"))
+            if weather:
+                suggested[CONF_WEATHER_ENTITY] = weather[0]
         return self.async_show_form(
             step_id="user",
-            data_schema=self.add_suggested_values_to_schema(SCHEMA, suggested),
+            data_schema=self.add_suggested_values_to_schema(SETUP_SCHEMA, suggested),
             errors=errors,
         )
+
+    async def async_step_contract(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Last step: the contracted power (needs the grid meter)."""
+        if user_input is not None:
+            watts = float(user_input.get(CONF_CONTRACTED_POWER_W) or 0)
+            return self.async_create_entry(
+                title="GausSolar",
+                data=self._data,
+                options={CONF_CONTRACTED_POWER_W: watts} if watts > 0 else {},
+            )
+        return self.async_show_form(step_id="contract", data_schema=CONTRACT_SCHEMA)
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
+        sources = await _energy_sources(self.hass)
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = await _async_validate(self.hass, user_input)
+            errors = _validate(self.hass, user_input)
             if not errors:
-                self._data = _clean(user_input)
-                return await self._ask_circuits(dict(entry.data.get(CONF_CIRCUITS) or {}))
-        suggested = user_input or dict(entry.data)
-        if user_input is None and not any(k in entry.data for k in CONTROL_SOURCE):
-            # None chosen yet: propose a control source found since.
-            suggested = {**_control_source_suggestions(self.hass), **suggested}
+                # The entry's update listener reloads GausSolar.
+                return self.async_update_and_abort(
+                    entry, data=_clean(user_input, sources)
+                )
+        suggested = user_input
+        if suggested is None:
+            suggested = dict(entry.data)
+            if entry.data.get(CONF_USE_ENERGY):
+                suggested.update(_from_energy(sources))
+            if not any(k in entry.data for k in CONTROL_SOURCE):
+                # None chosen yet: propose a control source found since.
+                suggested = {**_control_source_suggestions(self.hass), **suggested}
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(SCHEMA, suggested),
             errors=errors,
         )
 
-    async def _energy_has_solar(self) -> bool:
-        try:
-            return bool((await energy.async_sources(self.hass))["production"])
-        except Exception:  # noqa: BLE001
-            return False
 
-    # -- circuits: Energy dashboard devices that hold others --------------------
+# --- Circuits (config subentries) -------------------------------------------
 
-    async def _ask_circuits(self, limits: dict[str, float]) -> ConfigFlowResult:
-        try:
-            self._circuits: dict[str, Circuit] = find_circuits(
-                await energy.async_devices(self.hass)
-            )
-        except Exception:  # noqa: BLE001 - not an API meant for integrations
-            self._circuits = {}
-        self._limits = limits
-        if not self._circuits:
-            return self._finish({})
-        return await self.async_step_circuits()
 
-    def _circuit_labels(self) -> dict[str, str]:
-        """Field label (the circuit's name) -> its kWh counter."""
-        labels: dict[str, str] = {}
-        for stat, circuit in self._circuits.items():
-            label = circuit.name if circuit.name not in labels else f"{circuit.name} ({stat})"
-            labels[label] = stat
-        return labels
+class CircuitSubentryFlow(ConfigSubentryFlow):
+    """Add or edit a circuit: a meter (a clamp) on a line that feeds several
+    consumers, and the current its breaker allows."""
 
-    async def async_step_circuits(
+    def _others(self) -> list[ConfigSubentry]:
+        own = self._reconfigure_subentry_id if self.source == SOURCE_RECONFIGURE else None
+        return [
+            sub
+            for sub in self._get_entry().subentries.values()
+            if sub.subentry_type == SUBENTRY_CIRCUIT and sub.subentry_id != own
+        ]
+
+    async def async_step_user(
         self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        labels = self._circuit_labels()
+    ) -> SubentryFlowResult:
+        return await self._step("user", user_input, {})
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        subentry = self._get_reconfigure_subentry()
+        return await self._step(
+            "reconfigure", user_input, {**subentry.data, CONF_NAME: subentry.title}
+        )
+
+    async def _step(
+        self, step_id: str, user_input: dict[str, Any] | None, previous: dict[str, Any]
+    ) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self._finish(
-                {
-                    stat: float(user_input[label])
-                    for label, stat in labels.items()
-                    if float(user_input.get(label) or 0) > 0
-                }
-            )
+            name = user_input.get(CONF_NAME, "").strip()
+            sensor = user_input.get(CONF_CIRCUIT_SENSOR)
+            limit = float(user_input.get(CONF_LIMIT_A) or 0)
+            if not name:
+                errors[CONF_NAME] = "name_required"
+            elif any(sub.title.casefold() == name.casefold() for sub in self._others()):
+                errors[CONF_NAME] = "name_in_use"
+            unit = _unit_of(self.hass, sensor) if sensor else None
+            if not sensor:
+                errors[CONF_CIRCUIT_SENSOR] = "circuit_sensor_required"
+            elif unit is None:
+                errors[CONF_CIRCUIT_SENSOR] = "entity_not_found"
+            elif unit not in CURRENT_UNITS + POWER_UNITS:
+                errors[CONF_CIRCUIT_SENSOR] = "invalid_circuit_unit"
+            elif any(sub.data.get(CONF_CIRCUIT_SENSOR) == sensor for sub in self._others()):
+                errors[CONF_CIRCUIT_SENSOR] = "circuit_sensor_in_use"
+            if limit <= 0:
+                errors[CONF_LIMIT_A] = "circuit_limit_required"
+            if not errors:
+                data = {CONF_CIRCUIT_SENSOR: sensor, CONF_LIMIT_A: limit}
+                if self.source == SOURCE_RECONFIGURE:
+                    # The entry's update listener reloads GausSolar.
+                    return self.async_update_and_abort(
+                        self._get_entry(),
+                        self._get_reconfigure_subentry(),
+                        title=name,
+                        data=data,
+                    )
+                return self.async_create_entry(title=name, data=data)
         schema = vol.Schema(
             {
-                vol.Required(label, default=self._limits.get(stat, 0)): selector.NumberSelector(
+                vol.Required(CONF_NAME): selector.TextSelector(),
+                vol.Required(CONF_CIRCUIT_SENSOR): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        domain="sensor",
+                        device_class=[SensorDeviceClass.CURRENT, SensorDeviceClass.POWER],
+                    )
+                ),
+                vol.Required(CONF_LIMIT_A): selector.NumberSelector(
                     selector.NumberSelectorConfig(
-                        min=0,
+                        min=1,
                         max=MAX_CIRCUIT_A,
                         step=1,
                         unit_of_measurement="A",
                         mode=selector.NumberSelectorMode.BOX,
                     )
-                )
-                for label, stat in labels.items()
+                ),
             }
         )
-        listing = "\n".join(
-            f"- **{c.name}**: {', '.join(c.children)}" for c in self._circuits.values()
-        )
         return self.async_show_form(
-            step_id="circuits",
-            data_schema=schema,
-            description_placeholders={"circuits": listing},
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(schema, user_input or previous),
+            errors=errors,
         )
-
-    def _finish(self, limits: dict[str, float]) -> ConfigFlowResult:
-        data = dict(self._data)
-        if limits:
-            data[CONF_CIRCUITS] = limits
-        if self.source == SOURCE_RECONFIGURE:
-            # The entry's update listener reloads GausSolar.
-            return self.async_update_and_abort(self._get_reconfigure_entry(), data=data)
-        return self.async_create_entry(title="GausSolar", data=data)
-
 
 
 # --- Consumers (config subentries) -----------------------------------------
@@ -362,8 +435,8 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
 # outdoor unit already set up (its meter and circuit come with it) or a
 # new one; a new one, or a single unit, then gets its meter (a device of
 # the Energy dashboard, or any power sensor). Every consumer ends with the
-# dashboard device it hangs from (its circuit), changed in the dashboard
-# too when its meter is there.
+# circuit it hangs from (one of the circuits set up, or the main panel),
+# changed in the Energy dashboard too when its meter is there.
 
 CONF_AC_MACHINE = "ac_machine"
 CONF_ENERGY_METER = "energy_meter"
@@ -371,14 +444,8 @@ CONF_OTHER_METER = "other_meter"
 NEW_MACHINE = "new"
 NEW_MACHINE_LABEL = {"es": "Una máquina exterior nueva", "en": "A new outdoor unit"}
 NO_METER_LABEL = {"es": "Sin medidor", "en": "No meter"}
-IN_ENERGY_TEXT = {
-    "es": "Su medidor ya está en el panel de Energía como «{meter}»: lo que elijas aquí se cambia también allí.",
-    "en": "Its meter is already in the Energy dashboard as \"{meter}\": what you choose here is changed there too.",
-}
-NOT_IN_ENERGY_TEXT = {
-    "es": "GausSolar lo añadirá al panel de Energía dentro del que elijas.",
-    "en": "GausSolar will add it to the Energy dashboard inside the one you choose.",
-}
+MAIN_PANEL = "main"
+MAIN_PANEL_LABEL = {"es": "Ninguno · cuadro general", "en": "None · main panel"}
 # Words that make a dashboard device look like an air conditioner's meter.
 _AC_WORDS = {"split", "aire", "aires", "ac", "aa", "clima", "climatizacion", "hvac", "air", "multisplit"}
 #
@@ -997,7 +1064,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 return await self.async_step_ac_meter()
             meter = choice.removeprefix("m:")
             unit = self._machine_unit(meter)
-            for key in (CONF_POWER_SENSOR, CONF_ENERGY_PARENT):
+            for key in (CONF_POWER_SENSOR, CONF_CIRCUIT, CONF_ENERGY_PARENT):
                 if unit.get(key):
                     self._data[key] = unit[key]
                 else:
@@ -1126,66 +1193,80 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             description_placeholders={"name": self._data[CONF_NAME]},
         )
 
-    # -- where it hangs from in the Energy dashboard (its circuit) ---------------
+    # -- the circuit it hangs from ---------------------------------------------
 
     async def async_step_circuit(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """The dashboard device that already measures this consumer with
-        others (a floor, a line): its circuit. If its meter is in the
-        dashboard, a change here changes it there too."""
-        devices = await self._energy_devices()
-        meter = self._data.get(CONF_POWER_SENSOR)
-        counter_entry = find_counter(self.hass, meter) if meter else None
-        counter = counter_entry.entity_id if counter_entry else None
-        own = energy.meter_device(devices, meter, counter)
-        own_stat = own.get("stat_consumption") if own else None
-        options = [
-            selector.SelectOptionDict(
-                value=str(d["stat_consumption"]),
-                label=str(d.get("name") or d["stat_consumption"]),
-            )
-            for d in devices
-            if d.get("stat_consumption")
-            and d["stat_consumption"] != own_stat
-            # Not one of the devices inside it: that would be a loop.
-            and not (own_stat and own_stat in energy.ancestors(devices, str(d["stat_consumption"])))
-        ]
-        if user_input is not None or not options:
-            parent = (user_input or {}).get(CONF_ENERGY_PARENT) or None
-            if parent:
-                self._data[CONF_ENERGY_PARENT] = parent
-            else:
-                self._data.pop(CONF_ENERGY_PARENT, None)
-            if own is not None and user_input is not None:
-                await energy.async_set_parent(self.hass, meter, counter, parent)
+        """One of the circuits set up, or none (the main panel). Without
+        circuits it is not asked. In the Energy dashboard the consumer goes
+        inside its circuit (GausSolar's entries on reload; an entry the
+        user added, here)."""
+        circuits = {
+            sub.subentry_id: sub
+            for sub in self._get_entry().subentries.values()
+            if sub.subentry_type == SUBENTRY_CIRCUIT
+        }
+        if not circuits:
+            # Nothing to choose: what it hung from before circuits stays.
+            if self._previous.get(CONF_ENERGY_PARENT):
+                self._data[CONF_ENERGY_PARENT] = self._previous[CONF_ENERGY_PARENT]
             return self._finish()
-        if own is not None:
-            current = own.get("included_in_stat")
-        else:
-            current = self._previous.get(CONF_ENERGY_PARENT) if self._previous else None
+        if user_input is not None:
+            choice = user_input.get(CONF_CIRCUIT)
+            self._data.pop(CONF_ENERGY_PARENT, None)
+            circuit = circuits.get(choice or "")
+            if circuit is None:
+                self._data.pop(CONF_CIRCUIT, None)
+            else:
+                self._data[CONF_CIRCUIT] = circuit.subentry_id
+            await self._set_energy_parent(circuit)
+            return self._finish()
+        language = "es" if self.hass.config.language.startswith("es") else "en"
+        options = [
+            selector.SelectOptionDict(value=MAIN_PANEL, label=MAIN_PANEL_LABEL[language])
+        ] + [
+            selector.SelectOptionDict(
+                value=sub_id, label=f"{sub.title} ({sub.data.get(CONF_LIMIT_A, 0):g} A)"
+            )
+            for sub_id, sub in circuits.items()
+        ]
+        current = self._previous.get(CONF_CIRCUIT)
         schema = vol.Schema(
             {
-                vol.Optional(CONF_ENERGY_PARENT): selector.SelectSelector(
+                vol.Required(
+                    CONF_CIRCUIT, default=current if current in circuits else MAIN_PANEL
+                ): selector.SelectSelector(
                     selector.SelectSelectorConfig(
-                        options=options, mode=selector.SelectSelectorMode.DROPDOWN
+                        options=options, mode=selector.SelectSelectorMode.LIST
                     )
                 )
             }
         )
-        language = "es" if self.hass.config.language.startswith("es") else "en"
         return self.async_show_form(
             step_id="circuit",
-            data_schema=self.add_suggested_values_to_schema(
-                schema, {CONF_ENERGY_PARENT: current} if current else {}
-            ),
-            description_placeholders={
-                "name": self._data[CONF_NAME],
-                "in_energy": (IN_ENERGY_TEXT[language].format(meter=own.get("name") or own_stat))
-                if own is not None
-                else NOT_IN_ENERGY_TEXT[language],
-            },
+            data_schema=schema,
+            description_placeholders={"name": self._data[CONF_NAME]},
         )
+
+    async def _set_energy_parent(self, circuit: ConfigSubentry | None) -> None:
+        """Put the consumer's meter inside its circuit's in the dashboard,
+        if both are there (never fails the form)."""
+        meter = self._data.get(CONF_POWER_SENSOR)
+        if not meter:
+            return
+        try:
+            counter_entry = find_counter(self.hass, meter)
+            counter = counter_entry.entity_id if counter_entry else None
+            parent = None
+            if circuit is not None:
+                parent_entry = find_counter(self.hass, circuit.data[CONF_CIRCUIT_SENSOR])
+                parent = parent_entry.entity_id if parent_entry else None
+                if parent is None:
+                    return
+            await energy.async_set_parent(self.hass, meter, counter, parent)
+        except Exception:  # noqa: BLE001 - not an API meant for integrations
+            return
 
     # -- finish -----------------------------------------------------------
 

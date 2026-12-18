@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip("pytest_homeassistant_custom_component")
 
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.config_entries import ConfigSubentry, ConfigSubentryData
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -21,7 +21,10 @@ from custom_components.gaussolar.const import (
     CONF_BASE_LOAD_W,
     CONF_CUTOFF_PCT,
     CONF_DEVICE,
-    CONF_ENERGY_PARENT,
+    CONF_CIRCUIT,
+    CONF_CIRCUIT_SENSOR,
+    CONF_LIMIT_A,
+    SUBENTRY_CIRCUIT,
     CONF_MEASURE,
     CONF_INTERNAL_TEMP_SENSOR,
     CONF_KIND,
@@ -230,26 +233,51 @@ async def test_nominal_power_below_500_w_is_an_error(hass, entry, devices):
     assert result["errors"] == {CONF_NOMINAL_POWER_W: "nominal_power_too_low"}
 
 
-async def test_circuit_step_lists_the_energy_dashboard(hass, entry, devices, dashboard):
-    dashboard["devices"] = [
-        {"stat_consumption": "sensor.floor_kwh", "name": "Segunda planta"},
-        {"stat_consumption": "sensor.boiler_kwh", "name": "Termo", "stat_rate": "sensor.boiler_power",
-         "included_in_stat": "sensor.floor_kwh"},
-        {"stat_consumption": "sensor.inside_kwh", "name": "Inside the boiler",
-         "included_in_stat": "sensor.boiler_kwh"},
-    ]
+def add_circuit(hass, entry, title="Segunda planta", limit=25.0) -> str:
+    sub = ConfigSubentry(
+        data={CONF_CIRCUIT_SENSOR: "sensor.floor_current", CONF_LIMIT_A: limit},
+        subentry_type=SUBENTRY_CIRCUIT,
+        title=title,
+        unique_id=None,
+    )
+    hass.config_entries.async_add_subentry(entry, sub)
+    return sub.subentry_id
+
+
+async def test_without_circuits_the_circuit_is_not_asked(hass, entry, devices, dashboard):
+    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_NOMINAL_POWER_W: 1700},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_CIRCUIT not in consumers(entry)["Termo"]
+
+
+async def test_circuit_step_lists_only_the_circuits_set_up(hass, entry, devices, dashboard):
+    floor = add_circuit(hass, entry)
     result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
     result = await step(
         hass, result,
         {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_NOMINAL_POWER_W: 1700},
     )
     assert result["step_id"] == "circuit"
-    # Not itself nor what hangs from it; prefilled with what Energy says.
-    assert options(result, CONF_ENERGY_PARENT) == ["sensor.floor_kwh"]
-    assert suggested(result, CONF_ENERGY_PARENT) == "sensor.floor_kwh"
-    result = await step(hass, result, {})  # emptied: hangs from nothing
+    assert options(result, CONF_CIRCUIT) == ["main", floor]
+    result = await step(hass, result, {CONF_CIRCUIT: floor})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert CONF_ENERGY_PARENT not in consumers(entry)["Termo"]
+    assert consumers(entry)["Termo"][CONF_CIRCUIT] == floor
+
+
+async def test_main_panel_hangs_from_nothing_in_the_dashboard(hass, entry, devices, dashboard):
+    add_circuit(hass, entry)
+    result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_NOMINAL_POWER_W: 1700},
+    )
+    result = await step(hass, result, {CONF_CIRCUIT: "main"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_CIRCUIT not in consumers(entry)["Termo"]
     assert dashboard["parents"] == [("sensor.boiler_power", None, None)]
 
 
@@ -633,14 +661,8 @@ async def test_air_conditioner_meter_from_the_energy_dashboard(hass, entry, devi
     assert result["step_id"] == "ac_meter"
     assert suggested(result, "energy_meter") == "sensor.plug_power"
     result = await step(hass, result, {"energy_meter": "sensor.plug_power"})
-    assert result["step_id"] == "circuit"
-    assert suggested(result, CONF_ENERGY_PARENT) == "sensor.floor_kwh"
-    assert "Split Alvaro" in result["description_placeholders"]["in_energy"]
-    result = await step(hass, result, {CONF_ENERGY_PARENT: "sensor.floor_kwh"})
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    saved = consumers(entry)["AC Alvaro"]
-    assert saved[CONF_POWER_SENSOR] == "sensor.plug_power"
-    assert saved[CONF_ENERGY_PARENT] == "sensor.floor_kwh"
+    assert result["type"] is FlowResultType.CREATE_ENTRY  # no circuits to choose
+    assert consumers(entry)["AC Alvaro"][CONF_POWER_SENSOR] == "sensor.plug_power"
 
 
 async def test_multisplit_outdoor_unit_is_set_up_once(hass, entry, devices):

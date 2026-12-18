@@ -12,7 +12,11 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.gaussolar.const import (
     CONF_AC_SYSTEM,
     CONF_BASE_LOAD_W,
+    CONF_CIRCUIT,
+    CONF_CIRCUIT_SENSOR,
     CONF_ENERGY_PARENT,
+    CONF_LIMIT_A,
+    SUBENTRY_CIRCUIT,
     CONF_KIND,
     CONF_POWER_SENSOR,
     CONF_SWITCH,
@@ -258,4 +262,30 @@ async def test_meter_shared_with_other_loads_gets_estimates(
     assert [d["stat_consumption"] for d in await devices(hass)] == [
         "sensor.aire_salon_estimated_energy",
         "sensor.radiador_2_estimated_energy",
+    ]
+
+
+async def test_circuit_is_added_with_its_consumers_inside(hass, hass_storage, relays):
+    # Channel 2 of the meter measures the floor's line: the circuit.
+    meter(hass, ("0", "1", "2"))
+    energy_prefs(hass_storage, [])
+    circuit = {
+        "data": {CONF_CIRCUIT_SENSOR: "sensor.rad3_power", CONF_LIMIT_A: 25.0},
+        "subentry_type": SUBENTRY_CIRCUIT,
+        "title": "Segunda planta",
+        "unique_id": None,
+        "subentry_id": "floor",
+    }
+    rad2 = consumer("rad2", "Radiador 2")
+    rad2["data"][CONF_CIRCUIT] = "floor"
+    # Hung from a dashboard device before circuits existed: kept.
+    rad1 = consumer("rad1", "Radiador 1")
+    rad1["data"][CONF_ENERGY_PARENT] = "sensor.rad3_energy"
+    await setup(hass, circuit, rad1, rad2)
+    assert await devices(hass) == [
+        {"stat_consumption": "sensor.rad3_energy", "name": "Segunda planta", "stat_rate": "sensor.rad3_power"},
+        {"stat_consumption": "sensor.rad1_energy", "name": "Radiador 1", "stat_rate": "sensor.rad1_power",
+         "included_in_stat": "sensor.rad3_energy"},
+        {"stat_consumption": "sensor.rad2_energy", "name": "Radiador 2", "stat_rate": "sensor.rad2_power",
+         "included_in_stat": "sensor.rad3_energy"},
     ]
