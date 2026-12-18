@@ -68,10 +68,10 @@ def test_forced_ignores_unavailable_production_and_readings():
     assert e.load_state("radiator_1") is LoadState.FORCED
 
 
-def test_forced_charge_is_full_when_its_own_thermostat_cuts():
-    """Decided 2026-12-14 (option B): a Forced water heater that stops
-    drawing is full. Relay OFF, back to Automatic in DISCHARGED until the
-    cycle reset, so it does not heat again overnight."""
+def test_forced_charge_stays_on_and_frees_its_slot_when_its_thermostat_cuts():
+    """Decided 2026-12-18 (replaces the 2026-12-14 rule): a Forced water
+    heater whose own thermostat cuts stays Forced and ON, but takes no slot
+    until it draws again."""
     e = engine(METERED, RAD2)
     assert e.set_mode("radiator_1", Mode.FORCED) == [Command("radiator_1", Action.TURN_ON)]
     drawing = {"radiator_1": LoadReading(power_w=1500)}
@@ -81,14 +81,39 @@ def test_forced_charge_is_full_when_its_own_thermostat_cuts():
     assert e.evaluate(T0 + m(1), 0, cut) == []  # below 1/10 from now
     assert e.evaluate(T0 + m(1.5), 0, drawing) == []  # drawing again: starts over
     assert e.evaluate(T0 + m(2), 0, cut) == []
-    assert e.next_check_at() == T0 + m(3)
-    assert e.evaluate(T0 + m(3), 0, cut) == [Command("radiator_1", Action.TURN_OFF)]
-    assert e.mode("radiator_1") is Mode.AUTO
-    assert e.load_state("radiator_1") is LoadState.DISCHARGED
-    assert e.relays_on == frozenset()
-    # Plenty of sun later the same day: it stays done.
-    assert e.evaluate(T0 + m(30), 100_000, cut) == []
-    assert e.load_state("radiator_1") is LoadState.DISCHARGED
+    assert e.committed_power_w == 1600
+    assert e.evaluate(T0 + m(3), 0, cut) == []
+    assert e.forced_idle_ids == {"radiator_1"}
+    assert e.committed_power_w == 0
+    assert e.mode("radiator_1") is Mode.FORCED
+    assert e.load_state("radiator_1") is LoadState.FORCED
+    assert e.relays_on == {"radiator_1"}
+    assert e.next_check_at() is None or e.next_check_at() > T0 + m(3)
+    # Its thermostat calls again: it takes its slot back at once.
+    assert e.evaluate(T0 + m(30), 0, drawing) == []
+    assert e.forced_idle_ids == frozenset()
+    assert e.committed_power_w == 1600
+
+
+def test_an_idle_forced_load_lets_another_start_and_takes_its_slot_back():
+    e = engine(METERED, RAD2)  # radiator_1: forced; radiator_2: automatic
+    e.set_mode("radiator_1", Mode.FORCED)
+    cut = {"radiator_1": LoadReading(power_w=0), "radiator_2": LoadReading(power_w=1600)}
+    # Production covers the base load and one radiator, not two.
+    sun = 900 + 1.25 * 1600 + 100
+    for step in range(0, 3):
+        assert e.evaluate(T0 + m(step), sun, cut) == []
+    assert e.forced_idle_ids == {"radiator_1"}
+    # Its slot is free: the next one starts after the handover wait.
+    assert e.evaluate(T0 + m(3), sun, cut) == [Command("radiator_2", Action.TURN_ON)]
+    assert e.next_check_at() is None or e.next_check_at() > T0 + m(3)
+    # The water heater draws again: not enough for both, the automatic one goes.
+    drawing = {"radiator_1": LoadReading(power_w=1500), "radiator_2": LoadReading(power_w=1600)}
+    stopped = []
+    for step in range(20, 24):
+        stopped += e.evaluate(T0 + m(step), sun, drawing)
+    assert stopped == [Command("radiator_2", Action.TURN_OFF)]
+    assert e.relays_on == {"radiator_1"}
 
 
 def test_forced_without_a_power_reading_stays_on():
@@ -96,18 +121,6 @@ def test_forced_without_a_power_reading_stays_on():
     e.set_mode("radiator_1", Mode.FORCED)
     for step in range(0, 30):
         assert e.evaluate(T0 + m(step), 0, {"radiator_1": LoadReading(power_w=None)}) == []
-    assert e.load_state("radiator_1") is LoadState.FORCED
-
-
-def test_forced_can_be_forced_again_after_it_finished():
-    e = engine(METERED, RAD2)
-    e.set_mode("radiator_1", Mode.FORCED)
-    cut = {"radiator_1": LoadReading(power_w=0)}
-    for step in range(0, 4):
-        e.evaluate(T0 + m(step), 0, cut)
-    assert e.load_state("radiator_1") is LoadState.DISCHARGED
-    assert e.set_mode("radiator_1", Mode.FORCED) == [Command("radiator_1", Action.TURN_ON)]
-    assert e.evaluate(T0 + m(4), 0, cut) == []  # a fresh grace minute
     assert e.load_state("radiator_1") is LoadState.FORCED
 
 

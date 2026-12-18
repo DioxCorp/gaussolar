@@ -1,5 +1,5 @@
-"""Bad weather ahead: the cycle reset keeps Forced loads, and brings back
-to Forced the ones that filled up during the cycle."""
+"""Bad weather ahead: the cycle reset keeps Forced loads (and brings back
+to Forced the ones an older version had sent back to Automatic when full)."""
 
 from datetime import datetime, timedelta
 
@@ -34,66 +34,49 @@ def off(load_id: str) -> Command:
 
 
 def night_engine() -> Engine:
-    """The water heater forced at 22:00 fills up at 22:02; the radiator and
-    the air conditioner are forced too, still running."""
+    """The water heater forced at 22:00 fills up at 22:02 (its thermostat
+    cuts): it stays Forced and ON, taking no slot. The radiator and the
+    air conditioner are forced too, still running."""
     engine = Engine(engine_config(base_load_w=900), [TERMO, RAD, AC])
     engine.evaluate(at(1, 21, 59), 0, power())
     for load_id in ("termo", "radiator", "ac"):
         assert engine.set_mode(load_id, Mode.FORCED) == [on(load_id)]
     engine.evaluate(at(1, 22), 0, power())
     engine.evaluate(at(1, 22, 1), 0, power(termo=5))
-    assert engine.evaluate(at(1, 22, 2), 0, power(termo=5)) == [off("termo")]
-    assert engine.mode("termo") is Mode.AUTO
-    assert engine.refill_load_ids == {"termo"}
+    assert engine.evaluate(at(1, 22, 2), 0, power(termo=5)) == []
+    assert engine.mode("termo") is Mode.FORCED
+    assert engine.forced_idle_ids == {"termo"}
     return engine
 
 
 def test_good_weather_resets_as_always():
     engine = night_engine()
     commands = engine.evaluate(at(2, 6), 0, power(termo=5))
-    assert sorted(c.load_id for c in commands) == ["ac", "radiator"]
+    assert sorted(c.load_id for c in commands) == ["ac", "radiator", "termo"]
     assert all(c.action is Action.TURN_OFF for c in commands)
-    assert engine.mode("radiator") is Mode.AUTO
+    assert engine.mode("termo") is Mode.AUTO
     assert engine.load_state("termo") is LoadState.WAITING
-    assert engine.refill_load_ids == frozenset()
+    assert engine.forced_idle_ids == frozenset()
 
 
-def test_bad_weather_keeps_forced_and_refills_the_full_ones():
+def test_bad_weather_keeps_forced():
     engine = night_engine()
+    engine.set_keep_forced(True)
+    assert engine.evaluate(at(2, 6), 0, power(termo=5)) == []
+    for load_id in ("termo", "radiator", "ac"):
+        assert engine.mode(load_id) is Mode.FORCED
+    assert engine.relays_on == {"termo", "radiator", "ac"}
+
+
+def test_a_load_full_before_the_change_is_still_refilled():
+    """Saved by an older version: a Forced load that filled went back to
+    Automatic; with bad weather it is forced again at the reset."""
+    engine = Engine(engine_config(base_load_w=900), [TERMO])
+    engine.evaluate(at(1, 22), 0, power(termo=5))
+    engine.restore_refill(["termo"])
     engine.set_keep_forced(True)
     assert engine.evaluate(at(2, 6), 0, power(termo=5)) == [on("termo")]
     assert engine.mode("termo") is Mode.FORCED
-    assert engine.mode("radiator") is Mode.FORCED
-    assert engine.mode("ac") is Mode.FORCED
-    assert engine.relays_on == {"termo", "radiator", "ac"}
-    assert engine.refill_load_ids == frozenset()
-
-
-def test_what_the_user_changed_is_not_refilled():
-    engine = night_engine()
-    engine.set_mode("termo", Mode.OFF)  # the user's choice after it filled
-    engine.set_keep_forced(True)
-    engine.evaluate(at(2, 6), 0, power(termo=5))
-    assert engine.mode("termo") is Mode.AUTO  # Off is reset as always
-
-
-def test_switched_off_from_outside_is_not_refilled():
-    engine = night_engine()
-    engine.switched_from_outside("termo", False)
-    engine.set_keep_forced(True)
-    engine.evaluate(at(2, 6), 0, power(termo=5))
-    assert engine.mode("termo") is Mode.AUTO
-
-
-def test_refilled_load_fills_up_again_and_comes_back_the_next_bad_day():
-    engine = night_engine()
-    engine.set_keep_forced(True)
-    engine.evaluate(at(2, 6), 0, power(termo=1500))
-    engine.evaluate(at(2, 6, 1), 0, power(termo=1500))
-    engine.evaluate(at(2, 6, 2), 0, power(termo=5))
-    assert engine.evaluate(at(2, 6, 3), 0, power(termo=5)) == [off("termo")]
-    assert engine.refill_load_ids == {"termo"}
-    assert engine.evaluate(at(3, 6), 0, power(termo=5)) == [on("termo")]
 
 
 def test_next_check_includes_the_reset_while_a_refill_is_pending():
@@ -112,27 +95,26 @@ def test_external_midnight_reset_keeps_forced_and_no_second_reset_at_six():
     engine.set_external_reset(at(2, 0))
     assert engine.next_reset == at(2, 0)
     engine.set_keep_forced(True)
-    assert engine.evaluate(at(2, 0), 0, power(termo=1500)) == [on("termo")]
-    assert engine.mode("radiator") is Mode.FORCED
-    assert engine.mode("ac") is Mode.FORCED
+    assert engine.evaluate(at(2, 0), 0, power(termo=5)) == []
+    assert engine.mode("termo") is Mode.FORCED
+    assert engine.last_reset == at(2, 0)
     # No new external time yet: the fixed 06:00 is too close, next day's.
     assert engine.next_reset == at(3, 6)
-    engine.evaluate(at(2, 0, 1), 0, power(termo=1500))
-    engine.evaluate(at(2, 0, 2), 0, power(termo=5))
-    assert engine.evaluate(at(2, 0, 3), 0, power(termo=5)) == [off("termo")]
+    engine.set_keep_forced(False)
     assert engine.evaluate(at(2, 6), 0, power(termo=5)) == []  # no reset at 06:00
-    assert engine.mode("termo") is Mode.AUTO
+    assert engine.mode("termo") is Mode.FORCED
     # The next midnight arrives from outside and is used.
     engine.set_external_reset(at(3, 0))
     assert engine.next_reset == at(3, 0)
-    assert engine.evaluate(at(3, 0), 0, power(termo=5)) == [on("termo")]
+    commands = engine.evaluate(at(3, 0), 0, power(termo=5))
+    assert sorted(c.load_id for c in commands) == ["ac", "radiator", "termo"]
 
 
 def test_external_midnight_reset_with_good_weather_resets_as_always():
     engine = night_engine()
     engine.set_external_reset(at(2, 0))
     commands = engine.evaluate(at(2, 0), 0, power(termo=5))
-    assert sorted(c.load_id for c in commands) == ["ac", "radiator"]
+    assert sorted(c.load_id for c in commands) == ["ac", "radiator", "termo"]
     assert engine.mode("radiator") is Mode.AUTO
 
 

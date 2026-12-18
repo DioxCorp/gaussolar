@@ -434,6 +434,9 @@ class Engine:
         # own (full) during the cycle (``_refill``).
         self._keep_forced = False
         self._refill: set[str] = set()
+        # Forced loads in Charge whose own thermostat has cut (1/10 rule):
+        # relay still ON, but they take no slot until they draw again.
+        self._forced_idle: set[str] = set()
         # Grid draw (W, from the grid; None = unavailable) at the last
         # evaluation, and since when it is above the contracted power.
         self._grid_w: float | None = None
@@ -499,8 +502,21 @@ class Engine:
         }
 
     @property
+    def forced_idle_ids(self) -> frozenset[str]:
+        """Forced loads whose own thermostat has cut: ON, drawing nothing,
+        taking no slot."""
+        return frozenset(self._forced_idle)
+
+    @property
+    def slot_load_ids(self) -> frozenset[str]:
+        """Loads taking a slot: every load ON but a Forced one whose own
+        thermostat has cut (it takes its slot back when it draws again)."""
+        return self.relays_on - self._forced_idle
+
+    @property
     def committed_power_w(self) -> float:
-        """Sum of P_nom of every load ON, Forced included (they take a slot).
+        """Sum of P_nom of every load taking a slot, Forced included (but
+        not a Forced load whose own thermostat has cut).
 
         Air conditioners: per compressor, its metered power once no unit
         has started or stopped for ``compressor_settle``; until then, or
@@ -508,7 +524,7 @@ class Engine:
         """
         total: float = 0
         compressors: dict[str, list[LoadConfig]] = {}
-        for load_id in self.relays_on:
+        for load_id in self.slot_load_ids:
             load = self._by_id[load_id]
             if load.compressor is None:
                 total += load.nominal_power_w
@@ -620,8 +636,8 @@ class Engine:
             elif load_id not in self._past_grace:
                 deadlines.append(self._on_since[load_id] + config.cutoff_grace)
         for load_id, since in self._forced_heat_since.items():
-            if not self._by_id[load_id].has_power_meter:
-                continue
+            if not self._by_id[load_id].has_power_meter or load_id in self._forced_idle:
+                continue  # idle: waits for its reading to rise, no deadline
             if load_id in self._below_since:
                 deadlines.append(self._below_since[load_id] + config.cutoff_hold)
             elif load_id not in self._past_grace:
@@ -879,6 +895,7 @@ class Engine:
         self._forced_heat_since.pop(load_id, None)
         self._below_since.pop(load_id, None)
         self._past_grace.discard(load_id)
+        self._forced_idle.discard(load_id)
         # A manual mode overrides the automatic bookkeeping of the load.
         self._discharged.discard(load_id)
         self._no_reading.discard(load_id)
@@ -1034,7 +1051,7 @@ class Engine:
         if (
             self._battery_max_loads is not None
             and self._on
-            and len(self.relays_on) > self._battery_max_loads
+            and len(self.slot_load_ids) > self._battery_max_loads
         ):
             if self._battery_shed_since is None:
                 self._battery_shed_since = now
@@ -1117,6 +1134,7 @@ class Engine:
                     self._forced_heat_since.pop(load_id, None)
                     self._below_since.pop(load_id, None)
                     self._past_grace.discard(load_id)
+                    self._forced_idle.discard(load_id)
             after = self.relays_on
             on_ids = {c.load_id for c in commands}
             commands += [
@@ -1260,7 +1278,9 @@ class Engine:
         """Automatic loads last started first, then Forced ones (lowest
         priority first); air conditioners after every other load. Only
         among ``members`` if given."""
-        on = self.relays_on
+        # A Forced load drawing nothing (its thermostat cut): cutting it
+        # would not help.
+        on = self.slot_load_ids
         if members is not None:
             on = on & members
         auto = [i for i in reversed(self._on) if i in on]
@@ -1378,20 +1398,32 @@ class Engine:
     def _check_forced_charge(
         self, now: datetime, load: LoadConfig, reading: LoadReading | None
     ) -> Command | None:
-        """Forced in Charge (a water heater, a storage heater): once its own
-        thermostat cuts (1/10 rule) it is full. The relay goes OFF and the
-        load goes back to Automatic in DISCHARGED until the cycle reset, so
-        it does not heat again overnight from the battery or the grid.
+        """Forced in Charge (a water heater, a storage heater) stays ON
+        until the user changes it. Once its own thermostat cuts (1/10 rule)
+        it takes no slot, so another load can use the surplus; as soon as
+        it draws again (1/10 of P_nom or more) it takes its slot back, ahead
+        of every Automatic load (the last one started goes if there is not
+        enough production). Without a power reading it keeps its slot.
         """
         load_id = load.load_id
         self._forced_heat_since.setdefault(load_id, now)
-        if reading is None or not self._stopped_drawing(now, load, reading):
+        if (
+            reading is not None
+            and reading.power_w is not None
+            and load_id in self._forced_idle
+            and reading.power_w >= load.cutoff_ratio * load.nominal_power_w
+        ):
+            self._forced_idle.discard(load_id)
+            self._below_since.pop(load_id, None)
             return None
-        self._set_mode_quietly(load_id, Mode.AUTO)
-        self._discharged.add(load_id)
-        self._refill.add(load_id)
-        self._open_handover(now)
-        return Command(load_id, Action.TURN_OFF)
+        if reading is None or reading.power_w is None:
+            self._forced_idle.discard(load_id)
+            self._below_since.pop(load_id, None)
+            return None
+        if load_id not in self._forced_idle and self._stopped_drawing(now, load, reading):
+            self._forced_idle.add(load_id)
+            self._open_handover(now)
+        return None
 
     def _stopped_drawing(
         self, now: datetime, load: LoadConfig, reading: LoadReading
@@ -1489,7 +1521,7 @@ class Engine:
         candidate = None if self._peak else self.next_candidate()
         if candidate is None or (
             self._battery_max_loads is not None
-            and len(self.relays_on) >= self._battery_max_loads
+            and len(self.slot_load_ids) >= self._battery_max_loads
         ):
             self._reset_start_timer()
             return []
