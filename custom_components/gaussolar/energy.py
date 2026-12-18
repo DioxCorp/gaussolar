@@ -42,8 +42,12 @@ _LOGGER = logging.getLogger(__name__)
 ENERGY_KEY = "energy"
 STORAGE_VERSION = 1
 ENERGY_UNITS = {unit.value for unit in UnitOfEnergy}
-# Tokens of a counter of energy sent back (returned), never consumption.
-_RETURNED = {"ret", "returned", "return", "export", "exported"}
+# Tokens of a counter of energy sent back (returned), never consumption;
+# also in Spanish, as entity ids are made from translated names.
+_RETURNED = {
+    "ret", "returned", "return", "export", "exported",
+    "retorno", "devuelta", "devuelto", "vertida", "vertido", "exportada", "exportado",
+}
 _TOKEN = re.compile(r"[^a-z0-9]+")
 
 

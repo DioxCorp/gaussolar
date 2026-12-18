@@ -87,6 +87,7 @@ from .const import (
 from . import energy
 from .energy import find_counter
 from .power_test import NO_CONSUMPTION_W, async_measure
+from .settings import Settings
 
 
 def _power_sensor(**extra: Any) -> selector.EntitySelector:
@@ -289,7 +290,7 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_contract()
         suggested = user_input
         if suggested is None:
-            suggested = _from_energy(sources)
+            suggested = {**_from_energy(sources), CONF_BASE_LOAD_W: Settings().base_load_w}
             weather = sorted(self.hass.states.async_entity_ids("weather"))
             if weather:
                 suggested[CONF_WEATHER_ENTITY] = weather[0]
@@ -343,6 +344,11 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
 # --- Circuits (config subentries) -------------------------------------------
 
 
+def circuit_name(sub: ConfigSubentry) -> str:
+    """A circuit's name (its title also shows its rating)."""
+    return str(sub.data.get(CONF_NAME) or sub.title)
+
+
 class CircuitSubentryFlow(ConfigSubentryFlow):
     """Add or edit a circuit: a meter (a clamp) on a line that feeds several
     consumers, and the current its breaker allows."""
@@ -365,7 +371,7 @@ class CircuitSubentryFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         subentry = self._get_reconfigure_subentry()
         return await self._step(
-            "reconfigure", user_input, {**subentry.data, CONF_NAME: subentry.title}
+            "reconfigure", user_input, {CONF_NAME: circuit_name(subentry), **subentry.data}
         )
 
     async def _step(
@@ -378,7 +384,7 @@ class CircuitSubentryFlow(ConfigSubentryFlow):
             limit = float(user_input.get(CONF_LIMIT_A) or 0)
             if not name:
                 errors[CONF_NAME] = "name_required"
-            elif any(sub.title.casefold() == name.casefold() for sub in self._others()):
+            elif any(circuit_name(sub).casefold() == name.casefold() for sub in self._others()):
                 errors[CONF_NAME] = "name_in_use"
             unit = _unit_of(self.hass, sensor) if sensor else None
             if not sensor:
@@ -392,16 +398,18 @@ class CircuitSubentryFlow(ConfigSubentryFlow):
             if limit <= 0:
                 errors[CONF_LIMIT_A] = "circuit_limit_required"
             if not errors:
-                data = {CONF_CIRCUIT_SENSOR: sensor, CONF_LIMIT_A: limit}
+                data = {CONF_NAME: name, CONF_CIRCUIT_SENSOR: sensor, CONF_LIMIT_A: limit}
+                # The title shows the rating in the integration's list.
+                title = f"{name} · {limit:g} A"
                 if self.source == SOURCE_RECONFIGURE:
                     # The entry's update listener reloads GausSolar.
                     return self.async_update_and_abort(
                         self._get_entry(),
                         self._get_reconfigure_subentry(),
-                        title=name,
+                        title=title,
                         data=data,
                     )
-                return self.async_create_entry(title=name, data=data)
+                return self.async_create_entry(title=title, data=data)
         schema = vol.Schema(
             {
                 vol.Required(CONF_NAME): selector.TextSelector(),
@@ -1227,7 +1235,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             selector.SelectOptionDict(value=MAIN_PANEL, label=MAIN_PANEL_LABEL[language])
         ] + [
             selector.SelectOptionDict(
-                value=sub_id, label=f"{sub.title} ({sub.data.get(CONF_LIMIT_A, 0):g} A)"
+                value=sub_id, label=f"{circuit_name(sub)} ({sub.data.get(CONF_LIMIT_A, 0):g} A)"
             )
             for sub_id, sub in circuits.items()
         ]

@@ -289,3 +289,26 @@ async def test_circuit_is_added_with_its_consumers_inside(hass, hass_storage, re
         {"stat_consumption": "sensor.rad2_energy", "name": "Radiador 2", "stat_rate": "sensor.rad2_power",
          "included_in_stat": "sensor.rad3_energy"},
     ]
+
+
+async def test_a_returned_energy_counter_named_in_spanish_is_not_consumption(hass):
+    registry = er.async_get(hass)
+    entry = MockConfigEntry(domain="mirror")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("mirror", "floor")}
+    )
+
+    def add(key, device_class, unit):
+        return registry.async_get_or_create(
+            "sensor", "mirror", f"sensor.floor_{key}", device_id=device.id,
+            original_device_class=device_class, unit_of_measurement=unit,
+            suggested_object_id=f"floor_{key}",
+        ).entity_id
+
+    current = add("intensidad_de_corriente", "current", "A")
+    counter = add("energia", "energy", "kWh")
+    add("retorno_de_energia", "energy", "kWh")
+    from custom_components.gaussolar.energy import find_counter
+
+    assert find_counter(hass, current).entity_id == counter

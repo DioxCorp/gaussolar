@@ -64,6 +64,7 @@ from .const import (
     CONF_RESET_ENTITY,
     CONF_CIRCUIT,
     CONF_CIRCUIT_SENSOR,
+    CONF_NAME,
     CONF_LIMIT_A,
     SUBENTRY_CIRCUIT,
     CONF_CUTOFF_PCT,
@@ -246,7 +247,8 @@ class Circuit:
 
     def __init__(self, subentry_id: str, title: str, data: dict[str, Any]) -> None:
         self.id = subentry_id
-        self.name = title
+        # The title also shows the rating ("Segunda planta · 25 A").
+        self.name: str = data.get(CONF_NAME) or title
         self.sensor: str = data[CONF_CIRCUIT_SENSOR]
         self.limit_a: float = float(data[CONF_LIMIT_A])
 

@@ -147,8 +147,8 @@ async def test_add_a_circuit(hass, relays):
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     (sub,) = entry.subentries.values()
-    assert sub.title == "Garaje"
-    assert dict(sub.data) == {CONF_CIRCUIT_SENSOR: "sensor.floor_a", CONF_LIMIT_A: 16.0}
+    assert sub.title == "Garaje · 16 A"
+    assert dict(sub.data) == {CONF_NAME: "Garaje", CONF_CIRCUIT_SENSOR: "sensor.floor_a", CONF_LIMIT_A: 16.0}
 
 
 async def test_the_voltage_of_the_same_meter_is_found(hass: HomeAssistant):
