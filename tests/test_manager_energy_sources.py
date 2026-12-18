@@ -13,6 +13,7 @@ from custom_components.gaussolar import energy
 from custom_components.gaussolar.const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
+    CONF_GRID_EXPORT_SENSOR,
     CONF_GRID_SENSOR,
     CONF_PRODUCTION_SENSORS,
     CONF_USE_ENERGY,
@@ -47,9 +48,13 @@ def test_sources_from_the_dashboard():
     assert energy.sources_from_prefs(PREFS) == {
         "production": ["sensor.pv1", "sensor.pv2"],
         "grid": "sensor.grid_net",
+        "grid_from": "sensor.draw",
+        "grid_to": "sensor.feed",
         "battery": "sensor.soc",
     }
-    assert energy.sources_from_prefs([]) == {"production": [], "grid": None, "battery": None}
+    assert energy.sources_from_prefs([]) == {
+        "production": [], "grid": None, "grid_from": None, "grid_to": None, "battery": None
+    }
 
 
 @pytest.fixture
@@ -110,7 +115,7 @@ async def test_a_change_in_the_dashboard_reloads(hass, relays, dashboard, monkey
 
 
 def _sensors(hass: HomeAssistant) -> None:
-    for entity_id in ("sensor.pv1", "sensor.pv2", "sensor.grid_net", "sensor.other"):
+    for entity_id in ("sensor.pv1", "sensor.pv2", "sensor.grid_net", "sensor.draw", "sensor.feed", "sensor.other"):
         hass.states.async_set(entity_id, "0", W)
     hass.states.async_set("sensor.soc", "50", {"unit_of_measurement": "%"})
 
@@ -130,7 +135,9 @@ async def test_form_is_prefilled_from_the_dashboard(hass: HomeAssistant, dashboa
     )
     suggested = _suggested(result)
     assert suggested[CONF_PRODUCTION_SENSORS] == ["sensor.pv1", "sensor.pv2"]
-    assert suggested[CONF_GRID_SENSOR] == "sensor.grid_net"
+    # Drawn and sent power apart, as the dashboard has them.
+    assert suggested[CONF_GRID_SENSOR] == "sensor.draw"
+    assert suggested[CONF_GRID_EXPORT_SENSOR] == "sensor.feed"
     assert suggested[CONF_BATTERY_SENSOR] == "sensor.soc"
     # Kept as they are: GausSolar follows the dashboard.
     result = await hass.config_entries.flow.async_configure(
@@ -158,8 +165,49 @@ async def test_a_changed_sensor_is_stored_as_chosen(hass: HomeAssistant, dashboa
     assert result["data"] == {
         CONF_PRODUCTION_SENSORS: ["sensor.pv1", "sensor.pv2"],
         CONF_GRID_SENSOR: "sensor.other",
+        CONF_GRID_EXPORT_SENSOR: "sensor.feed",
         CONF_BATTERY_SENSOR: "sensor.soc",
         CONF_BASE_LOAD_W: 600.0,
     }
     assert result["options"] == {"contracted_power_w": 4400.0}
 
+
+
+async def test_grid_power_is_drawn_minus_sent(hass: HomeAssistant, relays):
+    hass.states.async_set("sensor.draw", "1200", W)
+    hass.states.async_set("sensor.feed", "0.2", {"device_class": "power", "unit_of_measurement": "kW"})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=DOMAIN,
+        data={
+            CONF_PRODUCTION_SENSORS: ["sensor.pv"],
+            CONF_BASE_LOAD_W: 600.0,
+            CONF_GRID_SENSOR: "sensor.draw",
+            CONF_GRID_EXPORT_SENSOR: "sensor.feed",
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.grid_w() == 1000
+    hass.states.async_set("sensor.feed", "unavailable")
+    assert entry.runtime_data.grid_w() is None
+
+
+async def test_reconfigure_proposes_the_dashboard_grid_meter(hass: HomeAssistant, dashboard):
+    _sensors(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=DOMAIN,
+        data={CONF_PRODUCTION_SENSORS: ["sensor.pv1"], CONF_BASE_LOAD_W: 600.0},
+    )
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    suggested = _suggested(result)
+    assert suggested[CONF_PRODUCTION_SENSORS] == ["sensor.pv1"]
+    assert suggested[CONF_GRID_SENSOR] == "sensor.draw"
+    assert suggested[CONF_GRID_EXPORT_SENSOR] == "sensor.feed"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**suggested, CONF_GRID_EXPORT_SENSOR: "sensor.draw"}
+    )
+    assert result["errors"] == {CONF_GRID_EXPORT_SENSOR: "export_is_other_sensor"}

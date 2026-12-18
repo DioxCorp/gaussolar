@@ -8,14 +8,16 @@
           "production_sensors": "Sensores de producción solar",
           "battery_sensor": "Sensor de carga de la batería (opcional)",
           "base_load_w": "Consumo base",
-          "grid_sensor": "Medidor de red (opcional)",
+          "grid_sensor": "Medidor de red: potencia tomada (opcional)",
+          "grid_export_sensor": "Medidor de red: potencia vertida (opcional)",
           "weather_entity": "Previsión del tiempo (opcional)"
         },
         "data_description": {
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
           "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
           "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
-          "grid_sensor": "La potencia que entra de la red (el contador general), en W o kW: positiva al tomar de la red, negativa al verter. Hace falta para la potencia contratada: GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
+          "grid_sensor": "La potencia que entra de la red (el contador general), en W o kW. Si tu medidor da una sola potencia, positiva al tomar y negativa al verter, ponla aquí y deja vacío el campo siguiente. Hace falta para la potencia contratada: GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
+          "grid_export_sensor": "Si tu medidor da por separado la potencia que se toma y la que se vierte (por ejemplo, dos sensores positivos de un SMA Home Manager), pon aquí la vertida: GausSolar resta una de otra.",
           "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo y el siguiente se prevén nublados, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado (y los que se llenaron vuelven a Forzado), para no tener que forzarlos cada día sin sol."
         }
       },
@@ -26,7 +28,8 @@
           "production_sensors": "Sensores de producción solar",
           "battery_sensor": "Sensor de carga de la batería (opcional)",
           "base_load_w": "Consumo base",
-          "grid_sensor": "Medidor de red (opcional)",
+          "grid_sensor": "Medidor de red: potencia tomada (opcional)",
+          "grid_export_sensor": "Medidor de red: potencia vertida (opcional)",
           "weather_entity": "Previsión del tiempo (opcional)",
           "cheap_grid_entity": "Cargas con red barata (opcional)",
           "stop_loads_entity": "Parar cargas (opcional)",
@@ -36,7 +39,8 @@
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
           "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
           "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
-          "grid_sensor": "La potencia que entra de la red (el contador general), en W o kW: positiva al tomar de la red, negativa al verter. Hace falta para la potencia contratada: GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
+          "grid_sensor": "La potencia que entra de la red (el contador general), en W o kW. Si tu medidor da una sola potencia, positiva al tomar y negativa al verter, ponla aquí y deja vacío el campo siguiente. Hace falta para la potencia contratada: GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
+          "grid_export_sensor": "Si tu medidor da por separado la potencia que se toma y la que se vierte (por ejemplo, dos sensores positivos de un SMA Home Manager), pon aquí la vertida: GausSolar resta una de otra.",
           "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo y el siguiente se prevén nublados, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado (y los que se llenaron vuelven a Forzado), para no tener que forzarlos cada día sin sol.",
           "cheap_grid_entity": "Un sensor binario de una fuente de control por precio. Encendido: GausSolar puede encender con la red los acumuladores en Carga y las cargas resistivas en Automático, por orden de prioridad y sin pasar de la potencia contratada (hace falta el medidor de red). Al apagarse, apaga lo que el sol no cubra. No disponible = apagado.",
           "stop_loads_entity": "Un sensor binario de una fuente de control por precio. Encendido (precio de pico): GausSolar apaga todo salvo los aires acondicionados, también lo forzado, y no enciende nada; al acabar, lo forzado vuelve a encenderse. No disponible = apagado.",
@@ -57,7 +61,9 @@
       "entity_not_found": "El sensor elegido no existe.",
       "invalid_power_unit": "Los sensores de producción deben medir en W o kW.",
       "invalid_battery_unit": "El sensor de batería debe medir en %.",
-      "grid_is_production": "El medidor de red no puede ser uno de los sensores de producción."
+      "grid_is_production": "El medidor de red no puede ser uno de los sensores de producción.",
+      "export_needs_grid": "Para la potencia vertida, elige también la potencia tomada.",
+      "export_is_other_sensor": "La potencia vertida debe ser otro sensor (ni la tomada ni uno de producción)."
     },
     "abort": {
       "already_configured": "GausSolar ya está configurado.",

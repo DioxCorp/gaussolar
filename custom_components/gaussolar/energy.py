@@ -381,7 +381,9 @@ def meter_sensors(
 
 def sources_from_prefs(sources: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """The live sensors the dashboard uses: solar power (all inverters),
-    grid power (positive = from the grid) and battery state of charge."""
+    grid power (positive = from the grid) and battery state of charge.
+    A grid meter giving drawn and sent power apart also has them as
+    ``grid_from`` and ``grid_to`` (``grid`` is then Home Assistant's net)."""
     solar = [
         str(s["stat_rate"]) for s in sources if s.get("type") == "solar" and s.get("stat_rate")
     ]
@@ -389,11 +391,21 @@ def sources_from_prefs(sources: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         (str(s["stat_rate"]) for s in sources if s.get("type") == "grid" and s.get("stat_rate")),
         None,
     )
+    power = next(
+        (s.get("power_config") or {} for s in sources if s.get("type") == "grid" and s.get("stat_rate")),
+        {},
+    )
     battery = next(
         (str(s["stat_soc"]) for s in sources if s.get("type") == "battery" and s.get("stat_soc")),
         None,
     )
-    return {"production": solar, "grid": grid, "battery": battery}
+    return {
+        "production": solar,
+        "grid": grid,
+        "grid_from": power.get("stat_rate_from") if power.get("stat_rate_to") else None,
+        "grid_to": power.get("stat_rate_to") if power.get("stat_rate_from") else None,
+        "battery": battery,
+    }
 
 
 async def async_sources(hass: HomeAssistant) -> dict[str, Any]:

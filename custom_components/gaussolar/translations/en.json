@@ -8,14 +8,16 @@
           "production_sensors": "Solar production sensors",
           "battery_sensor": "Battery state of charge sensor (optional)",
           "base_load_w": "Base load",
-          "grid_sensor": "Grid meter (optional)",
+          "grid_sensor": "Grid meter: power drawn (optional)",
+          "grid_export_sensor": "Grid meter: power sent (optional)",
           "weather_entity": "Weather forecast (optional)"
         },
         "data_description": {
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
           "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
           "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
-          "grid_sensor": "Power drawn from the grid (the main meter), in W or kW: positive when taking from the grid, negative when sending to it. Needed for the contracted power: GausSolar starts nothing that does not fit and cuts within seconds when it is exceeded.",
+          "grid_sensor": "Power drawn from the grid (the main meter), in W or kW. If your meter gives a single power, positive when drawing and negative when sending, put it here and leave the next field empty. Needed for the contracted power: GausSolar starts nothing that does not fit and cuts within seconds when it is exceeded.",
+          "grid_export_sensor": "If your meter gives drawn and sent power apart (for example two positive sensors of an SMA Home Manager), put the sent power here: GausSolar subtracts it.",
           "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset and the next one are forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset (and the ones that filled up go back to Forced), so you do not have to force them every day without sun."
         }
       },
@@ -26,7 +28,8 @@
           "production_sensors": "Solar production sensors",
           "battery_sensor": "Battery state of charge sensor (optional)",
           "base_load_w": "Base load",
-          "grid_sensor": "Grid meter (optional)",
+          "grid_sensor": "Grid meter: power drawn (optional)",
+          "grid_export_sensor": "Grid meter: power sent (optional)",
           "weather_entity": "Weather forecast (optional)",
           "cheap_grid_entity": "Loads on cheap grid (optional)",
           "stop_loads_entity": "Stop loads (optional)",
@@ -36,7 +39,8 @@
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
           "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
           "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
-          "grid_sensor": "Power drawn from the grid (the main meter), in W or kW: positive when taking from the grid, negative when sending to it. Needed for the contracted power: GausSolar starts nothing that does not fit and cuts within seconds when it is exceeded.",
+          "grid_sensor": "Power drawn from the grid (the main meter), in W or kW. If your meter gives a single power, positive when drawing and negative when sending, put it here and leave the next field empty. Needed for the contracted power: GausSolar starts nothing that does not fit and cuts within seconds when it is exceeded.",
+          "grid_export_sensor": "If your meter gives drawn and sent power apart (for example two positive sensors of an SMA Home Manager), put the sent power here: GausSolar subtracts it.",
           "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset and the next one are forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset (and the ones that filled up go back to Forced), so you do not have to force them every day without sun.",
           "cheap_grid_entity": "A binary sensor from a price-based control source. On: GausSolar may run storage heaters in Charge and resistive loads in Automatic on the grid, in priority order and within the contracted power (needs the grid meter). When it goes off, whatever the sun does not cover is switched off. Unavailable = off.",
           "stop_loads_entity": "A binary sensor from a price-based control source. On (price peak): GausSolar switches everything off except the air conditioners, forced loads too, and starts nothing; afterwards, forced loads come back on. Unavailable = off.",
@@ -57,7 +61,9 @@
       "entity_not_found": "The selected sensor does not exist.",
       "invalid_power_unit": "Production sensors must report W or kW.",
       "invalid_battery_unit": "The battery sensor must report %.",
-      "grid_is_production": "The grid meter cannot be one of the production sensors."
+      "grid_is_production": "The grid meter cannot be one of the production sensors.",
+      "export_needs_grid": "Choose the power drawn too.",
+      "export_is_other_sensor": "The power sent must be another sensor (not the drawn power nor a production sensor)."
     },
     "abort": {
       "already_configured": "GausSolar is already configured.",

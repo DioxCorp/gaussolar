@@ -12,6 +12,9 @@ CONF_WEATHER_ENTITY = "weather_entity"
 # Optional grid meter: power drawn from the grid (W, negative when sending
 # to it), checked against the contracted power (Settings).
 CONF_GRID_SENSOR = "grid_sensor"
+# Optional: power sent to the grid, for meters that give drawn and sent
+# power apart (both positive); the grid power is then drawn - sent.
+CONF_GRID_EXPORT_SENSOR = "grid_export_sensor"
 # Take production, grid and battery sensors from the Energy dashboard
 # (read again whenever it changes) instead of choosing them here.
 CONF_USE_ENERGY = "use_energy_dashboard"

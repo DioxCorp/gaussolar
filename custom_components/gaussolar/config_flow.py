@@ -43,6 +43,7 @@ from .const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
     CONF_WEATHER_ENTITY,
+    CONF_GRID_EXPORT_SENSOR,
     CONF_GRID_SENSOR,
     CONF_USE_ENERGY,
     CONF_CHEAP_GRID_ENTITY,
@@ -103,6 +104,7 @@ def _power_sensor(**extra: Any) -> selector.EntitySelector:
 SOURCES: dict[Any, Any] = {
     vol.Optional(CONF_PRODUCTION_SENSORS): _power_sensor(multiple=True),
     vol.Optional(CONF_GRID_SENSOR): _power_sensor(),
+    vol.Optional(CONF_GRID_EXPORT_SENSOR): _power_sensor(),
     vol.Optional(CONF_BATTERY_SENSOR): selector.EntitySelector(
         selector.EntitySelectorConfig(domain="sensor", device_class=SensorDeviceClass.BATTERY)
     ),
@@ -187,7 +189,11 @@ def _from_energy(sources: dict[str, Any]) -> dict[str, Any]:
     values: dict[str, Any] = {}
     if sources["production"]:
         values[CONF_PRODUCTION_SENSORS] = list(sources["production"])
-    if sources["grid"]:
+    if sources.get("grid_from") and sources.get("grid_to"):
+        # Drawn and sent power apart, as the dashboard has them.
+        values[CONF_GRID_SENSOR] = sources["grid_from"]
+        values[CONF_GRID_EXPORT_SENSOR] = sources["grid_to"]
+    elif sources["grid"]:
         values[CONF_GRID_SENSOR] = sources["grid"]
     if sources["battery"]:
         values[CONF_BATTERY_SENSOR] = sources["battery"]
@@ -197,9 +203,14 @@ def _from_energy(sources: dict[str, Any]) -> dict[str, Any]:
 def _same_as_energy(user_input: dict[str, Any], sources: dict[str, Any]) -> bool:
     """The user kept the dashboard's sensors: GausSolar follows the
     dashboard from then on (read again when it changes)."""
+    grid = (user_input.get(CONF_GRID_SENSOR) or None, user_input.get(CONF_GRID_EXPORT_SENSOR) or None)
+    same_grid = grid == (sources["grid"], None) or (
+        sources.get("grid_from") is not None
+        and grid == (sources.get("grid_from"), sources.get("grid_to"))
+    )
     return bool(sources["production"]) and (
         set(user_input.get(CONF_PRODUCTION_SENSORS) or []) == set(sources["production"])
-        and (user_input.get(CONF_GRID_SENSOR) or None) == sources["grid"]
+        and same_grid
         and (user_input.get(CONF_BATTERY_SENSOR) or None) == sources["battery"]
     )
 
@@ -232,6 +243,18 @@ def _validate(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]
         elif grid in sensors:
             errors[CONF_GRID_SENSOR] = "grid_is_production"
 
+    export = user_input.get(CONF_GRID_EXPORT_SENSOR)
+    if export:
+        unit = _unit_of(hass, export)
+        if not grid:
+            errors[CONF_GRID_EXPORT_SENSOR] = "export_needs_grid"
+        elif unit is None:
+            errors[CONF_GRID_EXPORT_SENSOR] = "entity_not_found"
+        elif unit not in POWER_UNITS:
+            errors[CONF_GRID_EXPORT_SENSOR] = "invalid_power_unit"
+        elif export in sensors or export == grid:
+            errors[CONF_GRID_EXPORT_SENSOR] = "export_is_other_sensor"
+
     battery = user_input.get(CONF_BATTERY_SENSOR)
     if battery:
         unit = _unit_of(hass, battery)
@@ -248,7 +271,7 @@ def _clean(user_input: dict[str, Any], sources: dict[str, Any]) -> dict[str, Any
         data[CONF_USE_ENERGY] = True
     else:
         data[CONF_PRODUCTION_SENSORS] = list(user_input[CONF_PRODUCTION_SENSORS])
-        for key in (CONF_BATTERY_SENSOR, CONF_GRID_SENSOR):
+        for key in (CONF_BATTERY_SENSOR, CONF_GRID_SENSOR, CONF_GRID_EXPORT_SENSOR):
             if user_input.get(key):
                 data[key] = user_input[key]
     for key in (CONF_WEATHER_ENTITY, *CONTROL_SOURCE):
@@ -331,6 +354,12 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
             suggested = dict(entry.data)
             if entry.data.get(CONF_USE_ENERGY):
                 suggested.update(_from_energy(sources))
+            elif not entry.data.get(CONF_GRID_SENSOR):
+                # No grid meter chosen yet: propose the dashboard's.
+                energy_values = _from_energy(sources)
+                for key in (CONF_GRID_SENSOR, CONF_GRID_EXPORT_SENSOR):
+                    if key in energy_values:
+                        suggested[key] = energy_values[key]
             if not any(k in entry.data for k in CONTROL_SOURCE):
                 # None chosen yet: propose a control source found since.
                 suggested = {**_control_source_suggestions(self.hass), **suggested}

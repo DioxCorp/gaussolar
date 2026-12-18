@@ -57,6 +57,7 @@ from .const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
     CONF_WEATHER_ENTITY,
+    CONF_GRID_EXPORT_SENSOR,
     CONF_GRID_SENSOR,
     CONF_USE_ENERGY,
     CONF_CHEAP_GRID_ENTITY,
@@ -267,6 +268,7 @@ class GausSolarManager:
         self.battery_sensor: str | None = data.get(CONF_BATTERY_SENSOR)
         self.weather_entity: str | None = data.get(CONF_WEATHER_ENTITY)
         self.grid_sensor: str | None = data.get(CONF_GRID_SENSOR)
+        self.grid_export_sensor: str | None = data.get(CONF_GRID_EXPORT_SENSOR)
         # Price-based control source (optional entities).
         self.cheap_grid_entity: str | None = data.get(CONF_CHEAP_GRID_ENTITY)
         self.stop_loads_entity: str | None = data.get(CONF_STOP_LOADS_ENTITY)
@@ -408,6 +410,7 @@ class GausSolarManager:
         self._energy_sources = sources
         self.production_sensors = list(sources["production"])
         self.grid_sensor = sources["grid"]
+        self.grid_export_sensor = None  # The dashboard's net power already.
         self.battery_sensor = sources["battery"]
         if not self.production_sensors:
             _LOGGER.warning(
@@ -543,6 +546,7 @@ class GausSolarManager:
                     watched.add(info[key])
         for entity_id in (
             self.grid_sensor,
+            self.grid_export_sensor,
             self.cheap_grid_entity,
             self.stop_loads_entity,
             self.reset_entity,
@@ -1005,7 +1009,11 @@ class GausSolarManager:
         """Power drawn from the grid in W (None: no meter or no reading)."""
         if not self.grid_sensor:
             return None
-        return to_watts(_power_reading(self.hass, self.grid_sensor))
+        drawn = to_watts(_power_reading(self.hass, self.grid_sensor))
+        if not self.grid_export_sensor or drawn is None:
+            return drawn
+        sent = to_watts(_power_reading(self.hass, self.grid_export_sensor))
+        return None if sent is None else drawn - sent
 
     @property
     def battery_max_loads(self) -> int | None:
