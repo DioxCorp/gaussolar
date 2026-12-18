@@ -13,6 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.gaussolar.const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
+    CONF_GRID_SENSOR,
     CONF_PRODUCTION_SENSORS,
     CONF_WEATHER_ENTITY,
     DOMAIN,
@@ -88,6 +89,15 @@ async def test_weather_entity_is_optional_and_stored(hass: HomeAssistant):
     assert result["data"][CONF_WEATHER_ENTITY] == "weather.casa"
 
 
+async def test_grid_sensor_is_optional_and_stored(hass: HomeAssistant):
+    result = await submit(
+        hass,
+        {CONF_PRODUCTION_SENSORS: ["sensor.pv1"], CONF_BASE_LOAD_W: 600, CONF_GRID_SENSOR: "sensor.pv2"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_GRID_SENSOR] == "sensor.pv2"
+
+
 @pytest.mark.parametrize(
     ("user_input", "field", "error"),
     [
@@ -113,6 +123,24 @@ async def test_weather_entity_is_optional_and_stored(hass: HomeAssistant):
             },
             CONF_PRODUCTION_SENSORS,
             "production_duplicated",
+        ),
+        (
+            {
+                CONF_PRODUCTION_SENSORS: ["sensor.pv1"],
+                CONF_GRID_SENSOR: "sensor.energy",
+                CONF_BASE_LOAD_W: 900,
+            },
+            CONF_GRID_SENSOR,
+            "invalid_power_unit",
+        ),
+        (
+            {
+                CONF_PRODUCTION_SENSORS: ["sensor.pv1"],
+                CONF_GRID_SENSOR: "sensor.pv1",
+                CONF_BASE_LOAD_W: 900,
+            },
+            CONF_GRID_SENSOR,
+            "grid_is_production",
         ),
         (
             {

@@ -40,6 +40,7 @@ COLUMNS = (
     "internal_c",
     "room_c",
     "event",
+    "grid_w",  # added in 0.4: last, so older files keep their columns
 )
 
 

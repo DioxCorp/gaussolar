@@ -57,6 +57,7 @@ from .const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
     CONF_WEATHER_ENTITY,
+    CONF_GRID_SENSOR,
     CONF_CUTOFF_PCT,
     AC_MULTISPLIT,
     AC_RUNNING_SHARE,
@@ -234,6 +235,7 @@ class GausSolarManager:
         self.production_sensors: list[str] = list(data[CONF_PRODUCTION_SENSORS])
         self.battery_sensor: str | None = data.get(CONF_BATTERY_SENSOR)
         self.weather_entity: str | None = data.get(CONF_WEATHER_ENTITY)
+        self.grid_sensor: str | None = data.get(CONF_GRID_SENSOR)
         # The day of the next cycle reset and the one after bad for solar
         # (None: unknown or no forecast); and the last daily forecast read.
         self.bad_weather: bool | None = None
@@ -287,7 +289,9 @@ class GausSolarManager:
     def _new_engine(self) -> Engine:
         """A fresh engine: every load waiting, in Auto, in priority order."""
         engine = Engine(
-            self.settings.global_config(self.battery_sensor is not None),
+            self.settings.global_config(
+                self.battery_sensor is not None, self.grid_sensor is not None
+            ),
             [
                 LoadConfig(
                     load_id=c.id,
@@ -406,6 +410,8 @@ class GausSolarManager:
         watched = set(self.production_sensors)
         if self.battery_sensor:
             watched.add(self.battery_sensor)
+        if self.grid_sensor:
+            watched.add(self.grid_sensor)
         for consumer in self.consumers:
             watched.add(consumer.switch)
             for entity_id in (
@@ -686,7 +692,7 @@ class GausSolarManager:
         battery = _float_state(self.hass, self.battery_sensor)
         reset_due = self.engine.next_reset
         commands = self.engine.evaluate(
-            _naive_local(now), self.production_w, readings, battery
+            _naive_local(now), self.production_w, readings, battery, self.grid_w()
         )
         if self.automatic:
             for command in commands:
@@ -821,6 +827,12 @@ class GausSolarManager:
         if not consumer.power_sensor:
             return None
         return to_watts(_power_reading(self.hass, consumer.power_sensor))
+
+    def grid_w(self) -> float | None:
+        """Power drawn from the grid in W (None: no meter or no reading)."""
+        if not self.grid_sensor:
+            return None
+        return to_watts(_power_reading(self.hass, self.grid_sensor))
 
     @property
     def battery_max_loads(self) -> int | None:
@@ -1065,6 +1077,7 @@ class GausSolarManager:
             "automatic": self.automatic,
             "production_w": self.production_w,
             "battery_pct": _float_state(self.hass, self.battery_sensor),
+            "grid_w": self.grid_w(),
             "committed_w": self.engine.committed_power_w,
         }
 

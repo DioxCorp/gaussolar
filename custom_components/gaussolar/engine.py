@@ -49,6 +49,10 @@ DEFAULT_CUTOFF_GRACE = timedelta(minutes=1)
 DEFAULT_CUTOFF_HOLD = timedelta(minutes=1)
 DEFAULT_CUTOFF_RATIO = 0.10
 DEFAULT_LOAD_READING_TOLERANCE = timedelta(minutes=1)
+# Contracted power: margin kept below it for a start, and how long the grid
+# draw may stay above it before the last load is cut (then one per delay).
+DEFAULT_CONTRACT_SAFETY_W = 300.0
+DEFAULT_OVERLOAD_DELAY = timedelta(seconds=10)
 # A fallback reset (fixed time) never comes sooner than this after the last
 # reset, so an external reset time (e.g. midnight) and the fixed one (06:00)
 # never make two resets in one day.
@@ -135,6 +139,11 @@ class GlobalConfig:
     # A battery state-of-charge sensor is configured (else no battery rules).
     has_battery_sensor: bool = False
     cycle_reset_time: time = DEFAULT_CYCLE_RESET_TIME
+    # Contracted power (W) and the grid draw it is checked against (passed
+    # to evaluate); None = no limit.
+    contracted_power_w: float | None = None
+    contract_safety_w: float = DEFAULT_CONTRACT_SAFETY_W
+    overload_delay: timedelta = DEFAULT_OVERLOAD_DELAY
     cutoff_grace: timedelta = DEFAULT_CUTOFF_GRACE
     cutoff_hold: timedelta = DEFAULT_CUTOFF_HOLD
     load_reading_tolerance: timedelta = DEFAULT_LOAD_READING_TOLERANCE
@@ -155,9 +164,16 @@ class GlobalConfig:
             "cutoff_grace",
             "cutoff_hold",
             "load_reading_tolerance",
+            "overload_delay",
         ):
             if getattr(self, name) < timedelta(0):
                 raise ValueError(f"{name} must not be negative")
+        if self.contracted_power_w is not None and (
+            not math.isfinite(self.contracted_power_w) or self.contracted_power_w <= 0
+        ):
+            raise ValueError("contracted_power_w must be > 0")
+        if not math.isfinite(self.contract_safety_w) or self.contract_safety_w < 0:
+            raise ValueError("contract_safety_w must be >= 0")
         previous_pct, previous_max = -1.0, 0
         for pct, max_loads in self.battery_limits:
             if not 0 <= pct <= 100 or pct <= previous_pct:
@@ -393,6 +409,10 @@ class Engine:
         # own (full) during the cycle (``_refill``).
         self._keep_forced = False
         self._refill: set[str] = set()
+        # Grid draw (W, from the grid; None = unavailable) at the last
+        # evaluation, and since when it is above the contracted power.
+        self._grid_w: float | None = None
+        self._overload_since: datetime | None = None
 
     # -- read-only views ---------------------------------------------------
 
@@ -563,6 +583,8 @@ class Engine:
             deadlines.append(self._battery_shed_since + config.stop_delay)
         for since in self._compressor_off_since.values():
             deadlines.append(since + config.compressor_rest)
+        if self._overload_since is not None:
+            deadlines.append(self._overload_since + config.overload_delay)
         for changed in self._compressor_changed_at.values():
             settled_at = changed + config.compressor_settle
             if self._now is None or settled_at > self._now:
@@ -576,6 +598,10 @@ class Engine:
     @property
     def config(self) -> GlobalConfig:
         return self._config
+
+    @property
+    def grid_w(self) -> float | None:
+        return self._grid_w
 
     @property
     def battery_low(self) -> bool:
@@ -864,8 +890,12 @@ class Engine:
         production_w: float | None,
         readings: Mapping[str, LoadReading] | None = None,
         battery_pct: float | None = None,
+        grid_w: float | None = None,
     ) -> list[Command]:
         """Decide what to do now.
+
+        ``grid_w``: power drawn from the grid in W (negative when sending to
+        it), checked against ``contracted_power_w``; None = unavailable.
 
         ``production_w``: total production in W, None = unavailable.
         ``readings``: current readings of each load, by load id. A load that
@@ -880,6 +910,7 @@ class Engine:
         """
         readings = readings or {}
         self._now = now
+        self._grid_w = grid_w if grid_w is not None and math.isfinite(grid_w) else None
         self._track_compressors(now, readings)
         commands = self._evaluate(now, production_w, readings, battery_pct)
         self._track_compressors(now, readings)
@@ -931,6 +962,9 @@ class Engine:
             commands = self.reset_cycle()
             if commands:
                 return commands
+        command = self._check_overload(now)
+        if command is not None:
+            return [command]
         commands = self._check_loads(now, readings)
         if commands:
             return commands
@@ -977,6 +1011,70 @@ class Engine:
 
         self._shortfall_since = None
         return self._evaluate_start(now, production_w, readings)
+
+    # -- contracted power ------------------------------------------------------
+
+    @property
+    def over_contract(self) -> bool:
+        """The grid draw is above the contracted power (last evaluation)."""
+        return self._overload_since is not None
+
+    def _fits_contract(self, load: LoadConfig) -> bool:
+        """Grid draw + its power stays below the contracted power minus the
+        safety margin. No limit: always; no grid reading: never."""
+        limit = self._config.contracted_power_w
+        if limit is None:
+            return True
+        if self._grid_w is None:
+            return False
+        return self._grid_w + load.nominal_power_w <= limit - self._config.contract_safety_w
+
+    def _check_overload(self, now: datetime) -> Command | None:
+        """Above the contracted power for ``overload_delay``: cut one load,
+        then another after each delay while it lasts. Forced loads too (the
+        installation comes first); air conditioners last. A cut load goes
+        back to Automatic and WAITING. Without a grid reading nothing is cut.
+        """
+        limit = self._config.contracted_power_w
+        if limit is None or self._grid_w is None or self._grid_w <= limit:
+            self._overload_since = None
+            return None
+        if self._overload_since is None:
+            self._overload_since = now
+        if now - self._overload_since < self._config.overload_delay:
+            return None
+        victim = self._overload_victim()
+        if victim is None:
+            return None
+        self._overload_since = now
+        if victim in self._on:
+            command = self._turn_off(victim)
+            self._reset_start_timer()
+            return command
+        commands = self.set_mode(victim, Mode.AUTO)
+        return commands[0] if commands else None
+
+    def _overload_victim(self) -> str | None:
+        """Automatic loads last started first, then Forced ones (lowest
+        priority first); air conditioners after every other load."""
+        on = self.relays_on
+        auto = list(reversed(self._on))
+        forced = [
+            load.load_id
+            for load in reversed(self._loads)
+            if load.load_id in on and load.load_id not in self._on
+        ]
+        def is_ac(load_id: str) -> bool:
+            return self._by_id[load_id].compressor is not None
+        for group in (
+            [i for i in auto if not is_ac(i)],
+            [i for i in forced if not is_ac(i)],
+            [i for i in auto if is_ac(i)],
+            [i for i in forced if is_ac(i)],
+        ):
+            if group:
+                return group[0]
+        return None
 
     def _battery_limit(self, battery_pct: float | None) -> int | None:
         """Loads allowed ON at once by the battery; None = no limit.
@@ -1196,11 +1294,16 @@ class Engine:
         ):
             self._handover_since = None
 
-        condition_met = production_w is not None and production_w >= start_threshold_w(
-            self._config.base_load_w,
-            self.committed_power_w,
-            candidate.nominal_power_w,
-            self._config.start_margin,
+        condition_met = (
+            production_w is not None
+            and production_w
+            >= start_threshold_w(
+                self._config.base_load_w,
+                self.committed_power_w,
+                candidate.nominal_power_w,
+                self._config.start_margin,
+            )
+            and self._fits_contract(candidate)
         )
 
         # Dip ended (or still going) and lasted too long: start over.

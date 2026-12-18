@@ -9,6 +9,9 @@ CONF_BASE_LOAD_W = "base_load_w"
 # Optional weather entity: with bad weather today and tomorrow the cycle
 # reset keeps the loads the user forced.
 CONF_WEATHER_ENTITY = "weather_entity"
+# Optional grid meter: power drawn from the grid (W, negative when sending
+# to it), checked against the contracted power (Settings).
+CONF_GRID_SENSOR = "grid_sensor"
 
 POWER_UNITS = ("W", "kW")
 BATTERY_UNIT = "%"
