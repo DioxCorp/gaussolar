@@ -17,6 +17,10 @@ CONF_GRID_SENSOR = "grid_sensor"
 CONF_CHEAP_GRID_ENTITY = "cheap_grid_entity"
 CONF_STOP_LOADS_ENTITY = "stop_loads_entity"
 CONF_RESET_ENTITY = "cycle_reset_entity"
+# Current limit (A) per circuit, by the circuit's kWh counter in the Energy
+# dashboard (a device that holds others there).
+CONF_CIRCUITS = "circuits"
+MAX_CIRCUIT_A = 250
 # translation_key of the entities a control source integration publishes;
 # found in the entity registry to prefill the form.
 CONTROL_SOURCE_KEYS = {

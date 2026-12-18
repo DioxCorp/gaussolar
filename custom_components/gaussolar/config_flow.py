@@ -43,6 +43,8 @@ from .const import (
     CONF_STOP_LOADS_ENTITY,
     CONF_RESET_ENTITY,
     CONTROL_SOURCE_KEYS,
+    CONF_CIRCUITS,
+    MAX_CIRCUIT_A,
     CONF_CUTOFF_PCT,
     CONF_ENERGY_PARENT,
     CONF_MEASURE,
@@ -72,6 +74,8 @@ from .const import (
     SUBENTRY_CONSUMER,
     TEMPERATURE_UNIT,
 )
+from . import energy
+from .circuits import Circuit, find_circuits
 from .energy import find_counter
 from .power_test import NO_CONSUMPTION_W, async_measure
 
@@ -223,9 +227,8 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             errors = _validate(self.hass, user_input)
             if not errors:
-                return self.async_create_entry(
-                    title="GausSolar", data=_clean(user_input)
-                )
+                self._data = _clean(user_input)
+                return await self._ask_circuits({})
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
@@ -242,8 +245,8 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             errors = _validate(self.hass, user_input)
             if not errors:
-                # The entry's update listener reloads GausSolar.
-                return self.async_update_and_abort(entry, data=_clean(user_input))
+                self._data = _clean(user_input)
+                return await self._ask_circuits(dict(entry.data.get(CONF_CIRCUITS) or {}))
         suggested = user_input or dict(entry.data)
         if user_input is None and not any(k in entry.data for k in CONTROL_SOURCE):
             # None chosen yet: propose a control source found since.
@@ -253,6 +256,72 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=self.add_suggested_values_to_schema(SCHEMA, suggested),
             errors=errors,
         )
+
+    # -- circuits: Energy dashboard devices that hold others --------------------
+
+    async def _ask_circuits(self, limits: dict[str, float]) -> ConfigFlowResult:
+        try:
+            self._circuits: dict[str, Circuit] = find_circuits(
+                await energy.async_devices(self.hass)
+            )
+        except Exception:  # noqa: BLE001 - not an API meant for integrations
+            self._circuits = {}
+        self._limits = limits
+        if not self._circuits:
+            return self._finish({})
+        return await self.async_step_circuits()
+
+    def _circuit_labels(self) -> dict[str, str]:
+        """Field label (the circuit's name) -> its kWh counter."""
+        labels: dict[str, str] = {}
+        for stat, circuit in self._circuits.items():
+            label = circuit.name if circuit.name not in labels else f"{circuit.name} ({stat})"
+            labels[label] = stat
+        return labels
+
+    async def async_step_circuits(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        labels = self._circuit_labels()
+        if user_input is not None:
+            return self._finish(
+                {
+                    stat: float(user_input[label])
+                    for label, stat in labels.items()
+                    if float(user_input.get(label) or 0) > 0
+                }
+            )
+        schema = vol.Schema(
+            {
+                vol.Required(label, default=self._limits.get(stat, 0)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        max=MAX_CIRCUIT_A,
+                        step=1,
+                        unit_of_measurement="A",
+                        mode=selector.NumberSelectorMode.BOX,
+                    )
+                )
+                for label, stat in labels.items()
+            }
+        )
+        listing = "\n".join(
+            f"- **{c.name}**: {', '.join(c.children)}" for c in self._circuits.values()
+        )
+        return self.async_show_form(
+            step_id="circuits",
+            data_schema=schema,
+            description_placeholders={"circuits": listing},
+        )
+
+    def _finish(self, limits: dict[str, float]) -> ConfigFlowResult:
+        data = dict(self._data)
+        if limits:
+            data[CONF_CIRCUITS] = limits
+        if self.source == SOURCE_RECONFIGURE:
+            # The entry's update listener reloads GausSolar.
+            return self.async_update_and_abort(self._get_reconfigure_entry(), data=data)
+        return self.async_create_entry(title="GausSolar", data=data)
 
 
 

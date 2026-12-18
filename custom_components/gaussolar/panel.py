@@ -135,6 +135,7 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
                 **_ac_fields(manager, consumer),
             }
         )
+    readings = manager.circuit_readings()
     return {
         "automatic": manager.automatic,
         "season": manager.season,
@@ -149,6 +150,18 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
         "grid_w": manager.grid_w(),
         "contracted_power_w": engine.config.contracted_power_w,
         "over_contract": engine.over_contract,
+        "circuits": [
+            {
+                "id": config.circuit_id,
+                "name": manager.circuit_info.get(config.circuit_id, {}).get("name"),
+                "current_a": readings[config.circuit_id].current_a
+                if config.circuit_id in readings
+                else None,
+                "limit_a": config.limit_a,
+                "over": engine.circuit_over(config.circuit_id),
+            }
+            for config in engine.circuits.values()
+        ],
         "cheap_grid": engine.cheap_grid,
         "stopped_for_peak": engine.stopped_for_peak,
         "consumers": consumers,

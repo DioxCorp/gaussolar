@@ -48,6 +48,10 @@
           "stop_loads_entity": "A binary sensor from a price-based control source. On (price peak): GausSolar switches everything off except the air conditioners, forced loads too, and starts nothing; afterwards, forced loads come back on. Unavailable = off.",
           "cycle_reset_entity": "A date and time sensor. GausSolar runs the cycle reset at that time instead of 06:00. Without a valid value, back to 06:00."
         }
+      },
+      "circuits": {
+        "title": "Circuits",
+        "description": "In the Energy dashboard these devices hold others: each one is a circuit (a floor, a line) with a meter of its own. Give each one its breaker's limit in amperes; 0 = no limit. GausSolar starts no consumer of the circuit that would take it above that limit and, if it goes over for a few seconds, switches consumers of that circuit off. The consumers of each circuit are taken from the Energy dashboard.\n\n{circuits}"
       }
     },
     "error": {

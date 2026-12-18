@@ -48,6 +48,10 @@
           "stop_loads_entity": "Un sensor binario de una fuente de control por precio. Encendido (precio de pico): GausSolar apaga todo salvo los aires acondicionados, también lo forzado, y no enciende nada; al acabar, lo forzado vuelve a encenderse. No disponible = apagado.",
           "cycle_reset_entity": "Un sensor de fecha y hora. GausSolar hace el reinicio de ciclo a esa hora en vez de a las 06:00. Sin valor válido, vuelve a las 06:00."
         }
+      },
+      "circuits": {
+        "title": "Circuitos",
+        "description": "En el panel de Energía, estos dispositivos contienen a otros: cada uno es un circuito (una planta, una línea) con su propio medidor. Ponle a cada uno el límite de su magnetotérmico (PIA) en amperios; 0 = sin límite. GausSolar no enciende ningún consumidor del circuito que haga pasar ese límite y, si se pasa durante unos segundos, apaga consumidores de ese circuito. Los consumidores de cada circuito se toman del panel de Energía.\n\n{circuits}"
       }
     },
     "error": {

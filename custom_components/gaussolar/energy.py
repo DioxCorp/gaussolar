@@ -269,3 +269,75 @@ async def async_remove_all(hass: HomeAssistant, entry_id: str) -> None:
     except Exception:  # noqa: BLE001
         _LOGGER.warning("Could not clean the energy dashboard", exc_info=True)
     await store.async_remove()
+
+
+# --- Circuits (devices holding others in the dashboard) ---------------------
+
+
+async def async_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """The dashboard's individual devices (empty without Energy)."""
+    if "energy" not in hass.config.components:
+        return []
+    from homeassistant.components.energy.data import async_get_manager
+
+    energy = await async_get_manager(hass)
+    return [dict(d) for d in ((energy.data or {}).get("device_consumption") or [])]
+
+
+def consumer_entries(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, list[str]]:
+    """Per consumer, the entities that identify it in the dashboard: its kWh
+    counter, its estimated counter and its power sensor (if its own)."""
+    registry = er.async_get(hass)
+    shared = _shared_meters(manager)
+    found: dict[str, list[str]] = {}
+    for consumer in manager.consumers:
+        ids = []
+        counter = meter_counter(hass, manager, consumer)
+        if counter is not None:
+            ids.append(counter.entity_id)
+        estimate = registry.async_get_entity_id("sensor", DOMAIN, f"{consumer.id}_{ENERGY_KEY}")
+        if estimate:
+            ids.append(estimate)
+        if consumer.power_sensor and consumer.power_sensor not in shared:
+            ids.append(consumer.power_sensor)
+        found[consumer.id] = ids
+    return found
+
+
+def _pick(candidates: list[er.RegistryEntry], words: set[str]) -> str | None:
+    """One sensor of the device: the only one, or the one sharing most
+    words with the counter (another channel otherwise). A tie: None."""
+    if len(candidates) == 1:
+        return candidates[0].entity_id
+    scored = sorted(
+        ((len(words & _tokens(e.unique_id)), e) for e in candidates),
+        key=lambda pair: pair[0],
+        reverse=True,
+    )
+    if not scored or scored[0][0] == scored[1][0]:
+        return None
+    return scored[0][1].entity_id
+
+
+def circuit_sensors(
+    hass: HomeAssistant, stat: str, power_sensor: str | None
+) -> tuple[str | None, str | None]:
+    """The current (A) and voltage (V) sensors of a circuit's meter, found on
+    the device of its kWh counter (or of its power sensor)."""
+    registry = er.async_get(hass)
+    entry = registry.async_get(stat) or (power_sensor and registry.async_get(power_sensor))
+    if not entry or entry.device_id is None:
+        return None, None
+    currents: list[er.RegistryEntry] = []
+    voltages: list[er.RegistryEntry] = []
+    for e in er.async_entries_for_device(registry, entry.device_id):
+        if e.domain != "sensor":
+            continue
+        device_class = e.device_class or e.original_device_class
+        unit = e.unit_of_measurement
+        if device_class == SensorDeviceClass.CURRENT and unit in ("A", "mA"):
+            currents.append(e)
+        elif device_class == SensorDeviceClass.VOLTAGE and unit == "V":
+            voltages.append(e)
+    words = _tokens(entry.unique_id)
+    return _pick(currents, words), _pick(voltages, words)
