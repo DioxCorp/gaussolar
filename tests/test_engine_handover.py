@@ -91,14 +91,16 @@ def test_templar_reaching_its_target_also_hands_over():
     assert engine.evaluate(TON + m(31) + s(5), ONE_LOAD, hot) == [on("radiator_2")]
 
 
-def test_forced_load_that_is_full_hands_over():
+def test_forced_load_that_is_full_stays_on_and_hands_over():
     engine = Engine(engine_config(base_load_w=BASE), [RAD1, RAD2])
     readings = {"radiator_1": reading(), "radiator_2": reading()}
     assert engine.set_mode("radiator_1", Mode.FORCED) == [on("radiator_1")]
     engine.evaluate(T0, ONE_LOAD, readings)
     low = {"radiator_1": reading(5), "radiator_2": reading()}
     engine.evaluate(T0 + m(1), ONE_LOAD, low)
-    assert engine.evaluate(T0 + m(2), ONE_LOAD, low) == [off("radiator_1")]
+    # Its thermostat cut: the relay stays on, but the slot is free.
+    assert engine.evaluate(T0 + m(2), ONE_LOAD, low) == []
+    assert engine.forced_idle_ids == {"radiator_1"}
     assert engine.evaluate(T0 + m(2) + s(5), ONE_LOAD, low) == []
     assert engine.evaluate(T0 + m(3) + s(5), ONE_LOAD, low) == [on("radiator_2")]
 

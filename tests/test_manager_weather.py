@@ -86,7 +86,7 @@ def test_bad_weather_needs_both_days_bad():
     assert bad_weather_ahead([{"datetime": "nonsense", "condition": "rainy"}], today) is None
 
 
-async def test_forced_loads_kept_and_refilled_with_bad_weather(
+async def test_forced_loads_kept_with_bad_weather(
     hass, freezer, relays, weather
 ):
     weather["conditions"] = ("rainy", "rainy", "rainy")
@@ -99,11 +99,11 @@ async def test_forced_loads_kept_and_refilled_with_bad_weather(
     manager.set_mode(rad1, Mode.FORCED)
     manager.set_mode(rad2, Mode.FORCED)
     await advance(hass, freezer, 2)
-    # radiator 2 fills up: its own thermostat cuts.
+    # radiator 2 fills up: its own thermostat cuts, it stays Forced and on.
     hass.states.async_set("sensor.rad2_power", "5", W)
     await advance(hass, freezer, 3)
-    assert state(hass, "switch.rad2") == "off"
-    assert manager.mode_of(rad2) is Mode.AUTO
+    assert state(hass, "switch.rad2") == "on"
+    assert manager.mode_of(rad2) is Mode.FORCED
 
     # Overnight, past 06:00 (the forecast is read again on the way).
     await advance(hass, freezer, 8 * 60 + 10)
