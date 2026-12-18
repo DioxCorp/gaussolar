@@ -135,3 +135,21 @@ async def test_without_forecast_the_reset_is_normal(hass, freezer, relays):
     manager.set_mode(rad1, Mode.FORCED)
     await advance(hass, freezer, 8 * 60 + 10)
     assert manager.mode_of(rad1) is Mode.AUTO
+
+
+async def test_midnight_reset_judges_the_day_that_starts(hass, freezer, relays, weather):
+    # Today sunny, tomorrow and the day after rainy. With a reset at
+    # midnight, the days that count are tomorrow and the day after.
+    weather["conditions"] = ("sunny", "rainy", "rainy", "sunny")
+    at = dt_util.now().replace(hour=23, minute=20, second=0, microsecond=0)
+    freezer.move_to(dt_util.as_utc(at))
+    entry = await setup(hass)
+    manager = entry.runtime_data
+    midnight = (at + timedelta(days=1)).replace(hour=0, minute=0, tzinfo=None)
+    manager.engine.set_external_reset(midnight)
+    await advance(hass, freezer, 15)  # the forecast is read again at 23:50
+    assert manager.bad_weather is True
+    rad1 = manager.consumers[0].id
+    manager.set_mode(rad1, Mode.FORCED)
+    await advance(hass, freezer, 30)  # past midnight
+    assert manager.mode_of(rad1) is Mode.FORCED
