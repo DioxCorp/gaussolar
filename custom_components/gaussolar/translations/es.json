@@ -3,35 +3,26 @@
     "step": {
       "user": {
         "title": "GausSolar",
-        "description": "Elige de dónde lee GausSolar la producción solar y la batería, y el consumo base fijo de la casa. Los consumidores se añaden después.",
+        "description": "Datos generales de la instalación. Ya vienen rellenos con lo que usa el panel de Energía de Home Assistant (inversores, medidor de red y batería). Si los dejas así, GausSolar sigue al panel de Energía: cuando lo cambies, lo cogerá al reiniciarse. Los circuitos y los consumidores se añaden después, desde la página de GausSolar.",
         "data": {
-          "use_energy_dashboard": "Usar el panel de Energía",
           "production_sensors": "Sensores de producción solar",
           "battery_sensor": "Sensor de carga de la batería (opcional)",
           "base_load_w": "Consumo base",
           "grid_sensor": "Medidor de red (opcional)",
-          "weather_entity": "Previsión del tiempo (opcional)",
-          "cheap_grid_entity": "Cargas con red barata (opcional)",
-          "stop_loads_entity": "Parar cargas (opcional)",
-          "cycle_reset_entity": "Próximo reinicio de ciclo (opcional)"
+          "weather_entity": "Previsión del tiempo (opcional)"
         },
         "data_description": {
-          "use_energy_dashboard": "Toma la producción solar (todos los inversores), el medidor de red y la batería de los que usa el panel de Energía de Home Assistant, y los vuelve a mirar cada vez que cambia (por ejemplo, al añadir un inversor). Si está marcado, los tres campos siguientes no se usan.",
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
           "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
           "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
-          "grid_sensor": "La potencia que entra de la red (el contador), en W o kW: positiva al tomar de la red, negativa al verter. Con él y la potencia contratada (pestaña Ajustes del panel), GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
-          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo y el siguiente se prevén nublados, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado (y los que se llenaron vuelven a Forzado), para no tener que forzarlos cada día sin sol.",
-          "cheap_grid_entity": "Un sensor binario de una fuente de control por precio. Encendido: GausSolar puede encender con la red los acumuladores en Carga y las cargas resistivas en Automático, por orden de prioridad y sin pasar de la potencia contratada (hace falta el medidor de red). Al apagarse, apaga lo que el sol no cubra. No disponible = apagado.",
-          "stop_loads_entity": "Un sensor binario de una fuente de control por precio. Encendido (precio de pico): GausSolar apaga todo salvo los aires acondicionados, también lo forzado, y no enciende nada; al acabar, lo forzado vuelve a encenderse. No disponible = apagado.",
-          "cycle_reset_entity": "Un sensor de fecha y hora. GausSolar hace el reinicio de ciclo a esa hora en vez de a las 06:00. Sin valor válido, vuelve a las 06:00."
+          "grid_sensor": "La potencia que entra de la red (el contador general), en W o kW: positiva al tomar de la red, negativa al verter. Hace falta para la potencia contratada: GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
+          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo y el siguiente se prevén nublados, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado (y los que se llenaron vuelven a Forzado), para no tener que forzarlos cada día sin sol."
         }
       },
       "reconfigure": {
         "title": "Cambiar las entradas globales de GausSolar",
-        "description": "Cambia los sensores de producción, el sensor de batería o el consumo base.",
+        "description": "Cambia los sensores, la previsión del tiempo, el consumo base o la fuente de control por precio.",
         "data": {
-          "use_energy_dashboard": "Usar el panel de Energía",
           "production_sensors": "Sensores de producción solar",
           "battery_sensor": "Sensor de carga de la batería (opcional)",
           "base_load_w": "Consumo base",
@@ -42,20 +33,22 @@
           "cycle_reset_entity": "Próximo reinicio de ciclo (opcional)"
         },
         "data_description": {
-          "use_energy_dashboard": "Toma la producción solar (todos los inversores), el medidor de red y la batería de los que usa el panel de Energía de Home Assistant, y los vuelve a mirar cada vez que cambia (por ejemplo, al añadir un inversor). Si está marcado, los tres campos siguientes no se usan.",
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
           "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
           "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
-          "grid_sensor": "La potencia que entra de la red (el contador), en W o kW: positiva al tomar de la red, negativa al verter. Con él y la potencia contratada (pestaña Ajustes del panel), GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
+          "grid_sensor": "La potencia que entra de la red (el contador general), en W o kW: positiva al tomar de la red, negativa al verter. Hace falta para la potencia contratada: GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
           "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo y el siguiente se prevén nublados, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado (y los que se llenaron vuelven a Forzado), para no tener que forzarlos cada día sin sol.",
           "cheap_grid_entity": "Un sensor binario de una fuente de control por precio. Encendido: GausSolar puede encender con la red los acumuladores en Carga y las cargas resistivas en Automático, por orden de prioridad y sin pasar de la potencia contratada (hace falta el medidor de red). Al apagarse, apaga lo que el sol no cubra. No disponible = apagado.",
           "stop_loads_entity": "Un sensor binario de una fuente de control por precio. Encendido (precio de pico): GausSolar apaga todo salvo los aires acondicionados, también lo forzado, y no enciende nada; al acabar, lo forzado vuelve a encenderse. No disponible = apagado.",
           "cycle_reset_entity": "Un sensor de fecha y hora. GausSolar hace el reinicio de ciclo a esa hora en vez de a las 06:00. Sin valor válido, vuelve a las 06:00."
         }
       },
-      "circuits": {
-        "title": "Circuitos",
-        "description": "En el panel de Energía, estos dispositivos contienen a otros: cada uno es un circuito (una planta, una línea) con su propio medidor. Ponle a cada uno el límite de su magnetotérmico (PIA) en amperios; 0 = sin límite. GausSolar no enciende ningún consumidor del circuito que haga pasar ese límite y, si se pasa durante unos segundos, apaga consumidores de ese circuito. Los consumidores de cada circuito se toman del panel de Energía.\n\n{circuits}"
+      "contract": {
+        "title": "Potencia contratada",
+        "description": "La potencia contratada con la compañía eléctrica. GausSolar no enciende nada que la haga pasar y, si se pasa, apaga cargas en segundos. Vacío o 0 = sin límite. Se puede cambiar después en la pestaña Ajustes del panel.",
+        "data": {
+          "contracted_power_w": "Potencia contratada"
+        }
       }
     },
     "error": {
@@ -64,8 +57,7 @@
       "entity_not_found": "El sensor elegido no existe.",
       "invalid_power_unit": "Los sensores de producción deben medir en W o kW.",
       "invalid_battery_unit": "El sensor de batería debe medir en %.",
-      "grid_is_production": "El medidor de red no puede ser uno de los sensores de producción.",
-      "energy_no_solar_power": "El panel de Energía no tiene ninguna fuente solar con sensor de potencia. Añádela allí o elige aquí los sensores de producción."
+      "grid_is_production": "El medidor de red no puede ser uno de los sensores de producción."
     },
     "abort": {
       "already_configured": "GausSolar ya está configurado.",
@@ -202,12 +194,12 @@
         },
         "circuit": {
           "title": "De qué circuito cuelga",
-          "description": "¿Hay otro medidor más grande que ya mide «{name}» junto con otros (una planta, una línea, un circuito propio desde el cuadro)? Elígelo; si no, déjalo vacío. Es el circuito que se usa para el límite de corriente. {in_energy}",
+          "description": "¿De qué circuito se alimenta «{name}»? Elige «Ninguno» si va directamente del cuadro general. En el panel de Energía quedará dentro de ese circuito.",
           "data": {
-            "energy_parent": "Cuelga de"
+            "circuit": "Cuelga de"
           },
           "data_description": {
-            "energy_parent": "Los dispositivos del panel de Energía. Cuenta de dónde viene el cable, no dónde está el aparato: un aire con su propio circuito desde el cuadro no cuelga de la planta donde está la unidad interior."
+            "circuit": "Los circuitos que has añadido en GausSolar. Cuenta de dónde viene el cable, no dónde está el aparato: un aire con su propio circuito desde el cuadro no cuelga de la planta donde está la unidad interior."
           }
         }
       },
@@ -231,6 +223,50 @@
       },
       "progress": {
         "measuring": "Midiendo el consumo de «{name}»: el relé está encendido unos 20 segundos…"
+      }
+    },
+    "circuit": {
+      "initiate_flow": {
+        "user": "Añadir circuito",
+        "reconfigure": "Editar circuito"
+      },
+      "entry_type": "Circuito",
+      "step": {
+        "user": {
+          "title": "Circuito",
+          "description": "Un circuito es una línea con su propio magnetotérmico (PIA) que alimenta a varios consumidores (una planta, el garaje, el cargador del coche), medida con una pinza. GausSolar no enciende nada de ese circuito que lo haga pasar de su amperaje y, si se pasa unos segundos, apaga cargas de ese circuito. Si su medidor tiene contador de energía, GausSolar lo añade al panel de Energía.",
+          "data": {
+            "name": "Nombre",
+            "sensor": "Sensor que mide el circuito",
+            "limit_a": "Amperaje del magnetotérmico"
+          },
+          "data_description": {
+            "sensor": "La corriente (A) o la potencia (W o kW) de la pinza. Con potencia se pasa a amperios con la tensión del mismo medidor, o con 230 V.",
+            "limit_a": "El límite del magnetotérmico (PIA) de la línea, en amperios."
+          }
+        },
+        "reconfigure": {
+          "title": "Circuito",
+          "description": "Un circuito es una línea con su propio magnetotérmico (PIA) que alimenta a varios consumidores (una planta, el garaje, el cargador del coche), medida con una pinza. GausSolar no enciende nada de ese circuito que lo haga pasar de su amperaje y, si se pasa unos segundos, apaga cargas de ese circuito. Si su medidor tiene contador de energía, GausSolar lo añade al panel de Energía.",
+          "data": {
+            "name": "Nombre",
+            "sensor": "Sensor que mide el circuito",
+            "limit_a": "Amperaje del magnetotérmico"
+          },
+          "data_description": {
+            "sensor": "La corriente (A) o la potencia (W o kW) de la pinza. Con potencia se pasa a amperios con la tensión del mismo medidor, o con 230 V.",
+            "limit_a": "El límite del magnetotérmico (PIA) de la línea, en amperios."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Escribe un nombre.",
+        "name_in_use": "Ya hay un circuito con ese nombre.",
+        "entity_not_found": "El sensor elegido no existe.",
+        "circuit_sensor_required": "Elige el sensor que mide el circuito.",
+        "invalid_circuit_unit": "El sensor debe medir corriente (A) o potencia (W o kW).",
+        "circuit_sensor_in_use": "Ese sensor ya mide otro circuito.",
+        "circuit_limit_required": "Escribe el amperaje del magnetotérmico."
       }
     }
   },

@@ -1,4 +1,5 @@
-"""Sensors: state of each consumer, total production and committed power."""
+"""Sensors: state of each consumer, total production, committed power and
+the current of each circuit."""
 
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfEnergy, UnitOfPower
+from homeassistant.const import UnitOfElectricCurrent, UnitOfEnergy, UnitOfPower
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
@@ -29,6 +30,9 @@ async def async_setup_entry(
 ) -> None:
     manager = entry.runtime_data
     async_add_entities([ProductionSensor(manager), CommittedPowerSensor(manager)])
+    async_add_entities(
+        [CircuitCurrentSensor(manager, circuit) for circuit in manager.circuits]
+    )
     for consumer in manager.consumers:
         entities: list[SensorEntity] = [ConsumerStateSensor(manager, consumer, "state")]
         if needs_estimate(hass, manager, consumer):
@@ -72,6 +76,35 @@ class CommittedPowerSensor(GausSolarEntity, SensorEntity):
     @property
     def native_value(self) -> float:
         return self.manager.engine.committed_power_w
+
+
+class CircuitCurrentSensor(GausSolarEntity, SensorEntity):
+    """Current of a circuit now (its meter's), with its limit: shown on
+    GausSolar's device."""
+
+    _attr_device_class = SensorDeviceClass.CURRENT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfElectricCurrent.AMPERE
+    _attr_suggested_display_precision = 1
+    _attr_translation_key = None
+
+    def __init__(self, manager, circuit) -> None:
+        super().__init__(manager, f"circuit_{circuit.id}")
+        self.circuit = circuit
+        self._attr_translation_key = None
+        self._attr_name = circuit.name
+
+    @property
+    def native_value(self) -> float | None:
+        reading = self.manager.circuit_readings().get(self.circuit.id)
+        return None if reading is None or reading.current_a is None else round(reading.current_a, 2)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object]:
+        return {
+            "limit_a": self.circuit.limit_a,
+            "over_limit": self.manager.engine.circuit_over(self.circuit.id),
+        }
 
 
 class ConsumerStateSensor(ConsumerEntity, SensorEntity):

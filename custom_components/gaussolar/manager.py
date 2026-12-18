@@ -62,7 +62,11 @@ from .const import (
     CONF_CHEAP_GRID_ENTITY,
     CONF_STOP_LOADS_ENTITY,
     CONF_RESET_ENTITY,
-    CONF_CIRCUITS,
+    CONF_CIRCUIT,
+    CONF_CIRCUIT_SENSOR,
+    CONF_NAME,
+    CONF_LIMIT_A,
+    SUBENTRY_CIRCUIT,
     CONF_CUTOFF_PCT,
     AC_MULTISPLIT,
     AC_RUNNING_SHARE,
@@ -90,7 +94,6 @@ from .const import (
     SUBENTRY_CONSUMER,
 )
 from . import energy
-from .circuits import find_circuits
 from .datalog import DataLog
 from .forecast import bad_weather_ahead
 from .settings import Settings, SettingsError, temper_range_id
@@ -178,6 +181,10 @@ class Consumer:
         self.area_id: str | None = data.get(CONF_AREA)
         self.kind: str = data.get(CONF_KIND, KIND_RESISTIVE_LOAD)
         self.room_probe: str | None = data.get(CONF_ROOM_TEMP_SENSOR)
+        # The circuit (a circuit subentry's id) it hangs from; None: the main
+        # panel. Consumers set up before circuits existed may still carry the
+        # Energy dashboard device they hung from (kept there as it was).
+        self.circuit: str | None = data.get(CONF_CIRCUIT)
         self.energy_parent: str | None = data.get(CONF_ENERGY_PARENT)
         self.max_room_temp_c: float = data.get(
             CONF_MAX_ROOM_TEMP_C, DEFAULT_MAX_ROOM_TEMP_C
@@ -234,6 +241,18 @@ class Consumer:
         return self.is_storage_heater and self.internal_probe is not None
 
 
+class Circuit:
+    """One configured circuit: a meter on a line feeding several consumers,
+    and the current its breaker allows."""
+
+    def __init__(self, subentry_id: str, title: str, data: dict[str, Any]) -> None:
+        self.id = subentry_id
+        # The title also shows the rating ("Segunda planta · 25 A").
+        self.name: str = data.get(CONF_NAME) or title
+        self.sensor: str = data[CONF_CIRCUIT_SENSOR]
+        self.limit_a: float = float(data[CONF_LIMIT_A])
+
+
 class GausSolarManager:
     """Single arbiter for every relay of one GausSolar entry."""
 
@@ -253,16 +272,6 @@ class GausSolarManager:
         self.stop_loads_entity: str | None = data.get(CONF_STOP_LOADS_ENTITY)
         self.reset_entity: str | None = data.get(CONF_RESET_ENTITY)
         self._external_reset: datetime | None = None
-        # Current limit (A) per circuit (an Energy dashboard device holding
-        # others, by its kWh counter); 0 = none.
-        self.circuit_limits: dict[str, float] = {
-            stat: float(limit)
-            for stat, limit in (data.get(CONF_CIRCUITS) or {}).items()
-            if float(limit) > 0
-        }
-        # Per limited circuit: name and the sensors that measure it.
-        self.circuit_info: dict[str, dict[str, str | None]] = {}
-        self._circuit_configs: list[CircuitConfig] = []
         # The day of the next cycle reset and the one after bad for solar
         # (None: unknown or no forecast); and the last daily forecast read.
         self.bad_weather: bool | None = None
@@ -274,6 +283,14 @@ class GausSolarManager:
             for sub in entry.subentries.values()
             if sub.subentry_type == SUBENTRY_CONSUMER
         ]
+        # Circuits, and per circuit the sensors that measure it.
+        self.circuits: list[Circuit] = [
+            Circuit(sub.subentry_id, sub.title, dict(sub.data))
+            for sub in entry.subentries.values()
+            if sub.subentry_type == SUBENTRY_CIRCUIT
+        ]
+        self.circuit_info: dict[str, dict[str, str | None]] = {}
+        self._circuit_configs: list[CircuitConfig] = self._make_circuits()
         # Installation settings (panel "Ajustes"): options + base load.
         self.settings = _load_settings(entry)
         # Templar range (a TEMPER_RANGE_IDS slot) per storage heater; not
@@ -378,7 +395,6 @@ class GausSolarManager:
             await self._take_relays()
         else:
             _LOGGER.info("Start: GausSolar is stopped; relays are left as they are")
-        await self._refresh_circuits()
         await self._start_watching()
 
     async def _take_energy_sources(self) -> None:
@@ -416,46 +432,28 @@ class GausSolarManager:
 
         await energy.async_on_change(self.hass, changed)
 
-    async def _refresh_circuits(self) -> None:
-        """Circuits with a limit and the consumers under them, read from the
-        Energy dashboard (kept up to date: the user may move devices)."""
-        if not self.circuit_limits:
-            return
-        try:
-            devices = await energy.async_devices(self.hass)
-        except Exception:  # noqa: BLE001 - not an API meant for integrations
-            _LOGGER.warning("Could not read the energy dashboard's devices", exc_info=True)
-            return
-        found = find_circuits(devices, energy.consumer_entries(self.hass, self))
+    def _make_circuits(self) -> list[CircuitConfig]:
+        """The circuits for the engine: limit and the consumers on each; and
+        the sensors that measure each one (its current, or its power, and
+        the voltage of the same meter)."""
         configs = []
-        for stat, limit in self.circuit_limits.items():
-            circuit = found.get(stat)
-            if circuit is None:
-                if stat in self.circuit_info or not self._circuit_configs:
-                    _LOGGER.warning(
-                        "Circuit %s no longer holds devices in the energy dashboard", stat
-                    )
-                self.circuit_info.pop(stat, None)
-                continue
-            if stat not in self.circuit_info:
-                current, voltage = energy.circuit_sensors(self.hass, stat, circuit.power_sensor)
-                self.circuit_info[stat] = {
-                    "current": current,
-                    "power": circuit.power_sensor,
-                    "voltage": voltage,
-                }
-            self.circuit_info[stat]["name"] = circuit.name
-            configs.append(CircuitConfig(stat, limit, circuit.load_ids))
-        if configs != self._circuit_configs:
-            for config in configs:
-                _LOGGER.info(
-                    "Circuit %s, %g A: %s",
-                    self.circuit_info[config.circuit_id]["name"],
-                    config.limit_a,
-                    ", ".join(c.name for c in self.consumers if c.id in config.load_ids) or "-",
-                )
-        self._circuit_configs = configs
-        self.engine.set_circuits(configs)
+        for circuit in self.circuits:
+            current, power, voltage = energy.meter_sensors(self.hass, circuit.sensor)
+            self.circuit_info[circuit.id] = {
+                "name": circuit.name,
+                "current": current,
+                "power": power,
+                "voltage": voltage,
+            }
+            members = frozenset(c.id for c in self.consumers if c.circuit == circuit.id)
+            configs.append(CircuitConfig(circuit.id, circuit.limit_a, members))
+            _LOGGER.info(
+                "Circuit %s, %g A: %s",
+                circuit.name,
+                circuit.limit_a,
+                ", ".join(c.name for c in self.consumers if c.id in members) or "-",
+            )
+        return configs
 
     def circuit_readings(self) -> dict[str, CircuitReading]:
         """Current (A) and voltage of each limited circuit: its current
@@ -794,8 +792,6 @@ class GausSolarManager:
 
     @callback
     def _on_heartbeat(self, now: datetime) -> None:
-        if self.circuit_limits:
-            self.hass.async_create_task(self._refresh_circuits())
         self._evaluate()
         self._log_sample(dt_util.now())
         self.hass.async_create_task(self.log.async_flush())

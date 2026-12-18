@@ -12,6 +12,8 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.gaussolar import energy
 from custom_components.gaussolar.const import (
     CONF_BASE_LOAD_W,
+    CONF_BATTERY_SENSOR,
+    CONF_GRID_SENSOR,
     CONF_PRODUCTION_SENSORS,
     CONF_USE_ENERGY,
     DOMAIN,
@@ -107,34 +109,57 @@ async def test_a_change_in_the_dashboard_reloads(hass, relays, dashboard, monkey
     assert reloads == [entry.entry_id]
 
 
-async def test_form_uses_the_dashboard(hass: HomeAssistant, dashboard):
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
-    suggested = {
+def _sensors(hass: HomeAssistant) -> None:
+    for entity_id in ("sensor.pv1", "sensor.pv2", "sensor.grid_net", "sensor.other"):
+        hass.states.async_set(entity_id, "0", W)
+    hass.states.async_set("sensor.soc", "50", {"unit_of_measurement": "%"})
+
+
+def _suggested(result) -> dict:
+    return {
         str(k): k.description["suggested_value"]
         for k in result["data_schema"].schema
         if k.description and "suggested_value" in k.description
     }
-    assert suggested[CONF_USE_ENERGY] is True
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_USE_ENERGY: True, CONF_BASE_LOAD_W: 600}
+
+
+async def test_form_is_prefilled_from_the_dashboard(hass: HomeAssistant, dashboard):
+    _sensors(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
+    suggested = _suggested(result)
+    assert suggested[CONF_PRODUCTION_SENSORS] == ["sensor.pv1", "sensor.pv2"]
+    assert suggested[CONF_GRID_SENSOR] == "sensor.grid_net"
+    assert suggested[CONF_BATTERY_SENSOR] == "sensor.soc"
+    # Kept as they are: GausSolar follows the dashboard.
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**suggested, CONF_BASE_LOAD_W: 600}
+    )
+    assert result["step_id"] == "contract"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == {CONF_USE_ENERGY: True, CONF_BASE_LOAD_W: 600.0}
+    assert result["options"] == {}
 
 
-async def test_form_needs_a_solar_power_sensor_in_the_dashboard(hass: HomeAssistant, dashboard):
-    dashboard["prefs"] = [p for p in PREFS if p["type"] != "solar"]
+async def test_a_changed_sensor_is_stored_as_chosen(hass: HomeAssistant, dashboard):
+    _sensors(hass)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_USE_ENERGY: True, CONF_BASE_LOAD_W: 600}
+        result["flow_id"],
+        {**_suggested(result), CONF_GRID_SENSOR: "sensor.other", CONF_BASE_LOAD_W: 600},
     )
-    assert result["errors"] == {CONF_USE_ENERGY: "energy_no_solar_power"}
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_USE_ENERGY: False, CONF_BASE_LOAD_W: 600}
+        result["flow_id"], {"contracted_power_w": 4400}
     )
-    assert result["errors"] == {CONF_PRODUCTION_SENSORS: "production_required"}
+    assert result["data"] == {
+        CONF_PRODUCTION_SENSORS: ["sensor.pv1", "sensor.pv2"],
+        CONF_GRID_SENSOR: "sensor.other",
+        CONF_BATTERY_SENSOR: "sensor.soc",
+        CONF_BASE_LOAD_W: 600.0,
+    }
+    assert result["options"] == {"contracted_power_w": 4400.0}
 

@@ -9,6 +9,10 @@ times the time its relay is on (see sensor.ConsumerEnergySensor).
 The indoor units of a multisplit share one meter (a clamp on the outdoor
 unit): its counter is added once, for all of them, named after them all.
 
+Each circuit (the meter on a line feeding several consumers) is added too,
+with its own kWh counter, and the consumers on it are put inside it
+("upstream" device in the dashboard), so both say the same.
+
 Only entries added by GausSolar are ever changed or removed; an entry the
 user added, or removed by hand, is left alone. The energy preferences are
 not an API meant for integrations: any failure is logged and skipped.
@@ -28,18 +32,22 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .const import AC_MULTISPLIT, DOMAIN
+from .const import AC_MULTISPLIT, CURRENT_UNITS, DOMAIN, POWER_UNITS
 
 if TYPE_CHECKING:
-    from .manager import Consumer, GausSolarManager
+    from .manager import Circuit, Consumer, GausSolarManager
 
 _LOGGER = logging.getLogger(__name__)
 
 ENERGY_KEY = "energy"
 STORAGE_VERSION = 1
 ENERGY_UNITS = {unit.value for unit in UnitOfEnergy}
-# Tokens of a counter of energy sent back (returned), never consumption.
-_RETURNED = {"ret", "returned", "return", "export", "exported"}
+# Tokens of a counter of energy sent back (returned), never consumption;
+# also in Spanish, as entity ids are made from translated names.
+_RETURNED = {
+    "ret", "returned", "return", "export", "exported",
+    "retorno", "devuelta", "devuelto", "vertida", "vertido", "exportada", "exportado",
+}
 _TOKEN = re.compile(r"[^a-z0-9]+")
 
 
@@ -138,15 +146,63 @@ def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     return Store(hass, STORAGE_VERSION, f"{DOMAIN}.energy.{entry_id}")
 
 
+def unit_of(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Unit of a sensor: from the registry (kept while it is unavailable)
+    or, failing that, its state."""
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is not None and entry.unit_of_measurement:
+        return entry.unit_of_measurement
+    state = hass.states.get(entity_id)
+    return state.attributes.get("unit_of_measurement") if state else None
+
+
+def circuit_counter(hass: HomeAssistant, circuit: Circuit) -> er.RegistryEntry | None:
+    """The kWh counter of a circuit's meter (same device and channel), or
+    None if it has none (it is not added to the dashboard then)."""
+    counter = find_counter(hass, circuit.sensor)
+    if counter is None or counter.disabled_by not in (None, er.RegistryEntryDisabler.INTEGRATION):
+        return None
+    return counter
+
+
+def _enable(registry: er.EntityRegistry, counter: er.RegistryEntry, name: str) -> None:
+    if counter.disabled_by is not None:
+        registry.async_update_entity(counter.entity_id, disabled_by=None)
+        _LOGGER.info("%s: enabled the energy counter %s so it records history", name, counter.entity_id)
+
+
+def consumer_parent(hass: HomeAssistant, manager: GausSolarManager, consumer: Consumer) -> str | None:
+    """The dashboard device (kWh counter) a consumer goes inside: its
+    circuit's; without a circuit, what it was put in before circuits."""
+    if consumer.circuit is None:
+        return consumer.energy_parent
+    circuit = next((c for c in manager.circuits if c.id == consumer.circuit), None)
+    counter = circuit_counter(hass, circuit) if circuit else None
+    return counter.entity_id if counter else None
+
+
 def _wanted(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, dict[str, Any]]:
-    """Per consumer (or multisplit): the entry GausSolar wants in the
-    energy dashboard."""
+    """Per circuit, then per consumer (or multisplit): the entry GausSolar
+    wants in the energy dashboard. Circuits first: consumers go inside."""
     registry = er.async_get(hass)
     wanted: dict[str, dict[str, Any]] = {}
+    for circuit in manager.circuits:
+        counter = circuit_counter(hass, circuit)
+        if counter is None:
+            _LOGGER.info("Circuit %s: its meter has no energy counter, not in the energy dashboard", circuit.name)
+            continue
+        _enable(registry, counter, circuit.name)
+        wanted[f"circuit:{circuit.id}"] = {
+            "stat": counter.entity_id,
+            "rate": circuit.sensor if unit_of(hass, circuit.sensor) in POWER_UNITS else None,
+            "name": circuit.name,
+            "parent": None,
+        }
     for consumer in manager.consumers:
         counter = meter_counter(hass, manager, consumer)
         rate = None
-        key, name, parent = consumer.id, consumer.name, consumer.energy_parent
+        key, name = consumer.id, consumer.name
+        parent = consumer_parent(hass, manager, consumer)
         if counter is not None and consumer.power_sensor:
             units = _sharing(manager, consumer.power_sensor)
             if len(units) > 1:
@@ -154,15 +210,11 @@ def _wanted(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, dict[st
                     continue  # Added once, with the first unit.
                 key = f"{AC_MULTISPLIT}:{consumer.power_sensor}"
                 name = " + ".join(unit.name for unit in units)
-                parent = next((u.energy_parent for u in units if u.energy_parent), None)
-        if counter is not None:
-            if counter.disabled_by is not None:
-                registry.async_update_entity(counter.entity_id, disabled_by=None)
-                _LOGGER.info(
-                    "%s: enabled the energy counter %s so it records history",
-                    consumer.name,
-                    counter.entity_id,
+                parent = next(
+                    (p for u in units if (p := consumer_parent(hass, manager, u))), None
                 )
+        if counter is not None:
+            _enable(registry, counter, consumer.name)
             stat = counter.entity_id
             rate = consumer.power_sensor
         else:
@@ -285,26 +337,6 @@ async def async_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
     return [dict(d) for d in ((energy.data or {}).get("device_consumption") or [])]
 
 
-def consumer_entries(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, list[str]]:
-    """Per consumer, the entities that identify it in the dashboard: its kWh
-    counter, its estimated counter and its power sensor (if its own)."""
-    registry = er.async_get(hass)
-    shared = _shared_meters(manager)
-    found: dict[str, list[str]] = {}
-    for consumer in manager.consumers:
-        ids = []
-        counter = meter_counter(hass, manager, consumer)
-        if counter is not None:
-            ids.append(counter.entity_id)
-        estimate = registry.async_get_entity_id("sensor", DOMAIN, f"{consumer.id}_{ENERGY_KEY}")
-        if estimate:
-            ids.append(estimate)
-        if consumer.power_sensor and consumer.power_sensor not in shared:
-            ids.append(consumer.power_sensor)
-        found[consumer.id] = ids
-    return found
-
-
 def _pick(candidates: list[er.RegistryEntry], words: set[str]) -> str | None:
     """One sensor of the device: the only one, or the one sharing most
     words with the counter (another channel otherwise). A tie: None."""
@@ -320,28 +352,28 @@ def _pick(candidates: list[er.RegistryEntry], words: set[str]) -> str | None:
     return scored[0][1].entity_id
 
 
-def circuit_sensors(
-    hass: HomeAssistant, stat: str, power_sensor: str | None
-) -> tuple[str | None, str | None]:
-    """The current (A) and voltage (V) sensors of a circuit's meter, found on
-    the device of its kWh counter (or of its power sensor)."""
+def meter_sensors(
+    hass: HomeAssistant, sensor: str
+) -> tuple[str | None, str | None, str | None]:
+    """How a circuit's meter is read: (current A, power W, voltage V).
+
+    The sensor chosen is its current or its power; the voltage, if any, is
+    the one of the same meter and channel."""
+    unit = unit_of(hass, sensor)
+    current = sensor if unit in CURRENT_UNITS else None
+    power = sensor if current is None else None
     registry = er.async_get(hass)
-    entry = registry.async_get(stat) or (power_sensor and registry.async_get(power_sensor))
-    if not entry or entry.device_id is None:
-        return None, None
-    currents: list[er.RegistryEntry] = []
-    voltages: list[er.RegistryEntry] = []
-    for e in er.async_entries_for_device(registry, entry.device_id):
-        if e.domain != "sensor":
-            continue
-        device_class = e.device_class or e.original_device_class
-        unit = e.unit_of_measurement
-        if device_class == SensorDeviceClass.CURRENT and unit in ("A", "mA"):
-            currents.append(e)
-        elif device_class == SensorDeviceClass.VOLTAGE and unit == "V":
-            voltages.append(e)
-    words = _tokens(entry.unique_id)
-    return _pick(currents, words), _pick(voltages, words)
+    entry = registry.async_get(sensor)
+    if entry is None or entry.device_id is None:
+        return current, power, None
+    voltages = [
+        e
+        for e in er.async_entries_for_device(registry, entry.device_id)
+        if e.domain == "sensor"
+        and (e.device_class or e.original_device_class) == SensorDeviceClass.VOLTAGE
+        and e.unit_of_measurement == "V"
+    ]
+    return current, power, _pick(voltages, _tokens(entry.unique_id))
 
 
 # --- Sources: solar, grid and battery sensors of the dashboard --------------

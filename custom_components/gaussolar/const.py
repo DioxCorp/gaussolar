@@ -20,10 +20,15 @@ CONF_USE_ENERGY = "use_energy_dashboard"
 CONF_CHEAP_GRID_ENTITY = "cheap_grid_entity"
 CONF_STOP_LOADS_ENTITY = "stop_loads_entity"
 CONF_RESET_ENTITY = "cycle_reset_entity"
-# Current limit (A) per circuit, by the circuit's kWh counter in the Energy
-# dashboard (a device that holds others there).
-CONF_CIRCUITS = "circuits"
+# Circuits ("circuitos") are config subentries of type SUBENTRY_CIRCUIT: a
+# meter (a clamp) on a line that feeds several consumers, with the current
+# its breaker allows. A consumer stores the id of the circuit it hangs from.
+SUBENTRY_CIRCUIT = "circuit"
+CONF_CIRCUIT = "circuit"
+CONF_CIRCUIT_SENSOR = "sensor"
+CONF_LIMIT_A = "limit_a"
 MAX_CIRCUIT_A = 250
+CURRENT_UNITS = ("A", "mA")
 # translation_key of the entities a control source integration publishes;
 # found in the entity registry to prefill the form.
 CONTROL_SOURCE_KEYS = {
@@ -51,7 +56,8 @@ CONF_CUTOFF_PCT = "cutoff_pct"
 CONF_ROOM_TEMP_SENSOR = "room_temp_sensor"
 CONF_MAX_ROOM_TEMP_C = "max_room_temp_c"
 CONF_INTERNAL_TEMP_SENSOR = "internal_temp_sensor"
-# Energy dashboard: the meter that already includes this consumer.
+# Energy dashboard: the meter that already includes this consumer (up to
+# 0.4.0b2; now its circuit, CONF_CIRCUIT, says it).
 CONF_ENERGY_PARENT = "energy_parent"
 # Consumer form: measure the real power now (not stored).
 CONF_MEASURE = "measure"
