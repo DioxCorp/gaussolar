@@ -39,6 +39,7 @@ from .const import (
     CONF_BATTERY_SENSOR,
     CONF_WEATHER_ENTITY,
     CONF_GRID_SENSOR,
+    CONF_USE_ENERGY,
     CONF_CHEAP_GRID_ENTITY,
     CONF_STOP_LOADS_ENTITY,
     CONF_RESET_ENTITY,
@@ -82,7 +83,8 @@ from .power_test import NO_CONSUMPTION_W, async_measure
 
 SCHEMA = vol.Schema(
     {
-        vol.Required(CONF_PRODUCTION_SENSORS): selector.EntitySelector(
+        vol.Optional(CONF_USE_ENERGY): selector.BooleanSelector(),
+        vol.Optional(CONF_PRODUCTION_SENSORS): selector.EntitySelector(
             selector.EntitySelectorConfig(
                 domain="sensor",
                 device_class=SensorDeviceClass.POWER,
@@ -153,6 +155,23 @@ def _unit_of(hass: HomeAssistant, entity_id: str) -> str | None:
     return state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
 
 
+async def _async_validate(
+    hass: HomeAssistant, user_input: dict[str, Any]
+) -> dict[str, str]:
+    """With the Energy dashboard: it must have a solar power sensor (its
+    grid and battery are optional); the sensors chosen here are ignored.
+    Otherwise every chosen entity must exist and have a usable unit."""
+    if not user_input.get(CONF_USE_ENERGY):
+        return _validate(hass, user_input)
+    try:
+        sources = await energy.async_sources(hass)
+    except Exception:  # noqa: BLE001 - not an API meant for integrations
+        sources = {"production": []}
+    if not sources["production"]:
+        return {CONF_USE_ENERGY: "energy_no_solar_power"}
+    return {}
+
+
 def _validate(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]:
     """Check every selected entity exists and has a usable unit."""
     errors: dict[str, str] = {}
@@ -192,14 +211,15 @@ def _validate(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]
 
 
 def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
-    data = {
-        CONF_PRODUCTION_SENSORS: list(user_input[CONF_PRODUCTION_SENSORS]),
-        CONF_BASE_LOAD_W: float(user_input[CONF_BASE_LOAD_W]),
-    }
-    if user_input.get(CONF_BATTERY_SENSOR):
-        data[CONF_BATTERY_SENSOR] = user_input[CONF_BATTERY_SENSOR]
-    if user_input.get(CONF_GRID_SENSOR):
-        data[CONF_GRID_SENSOR] = user_input[CONF_GRID_SENSOR]
+    data: dict[str, Any] = {CONF_BASE_LOAD_W: float(user_input[CONF_BASE_LOAD_W])}
+    if user_input.get(CONF_USE_ENERGY):
+        data[CONF_USE_ENERGY] = True
+    else:
+        data[CONF_PRODUCTION_SENSORS] = list(user_input[CONF_PRODUCTION_SENSORS])
+        if user_input.get(CONF_BATTERY_SENSOR):
+            data[CONF_BATTERY_SENSOR] = user_input[CONF_BATTERY_SENSOR]
+        if user_input.get(CONF_GRID_SENSOR):
+            data[CONF_GRID_SENSOR] = user_input[CONF_GRID_SENSOR]
     for key in (CONF_WEATHER_ENTITY, *CONTROL_SOURCE):
         if user_input.get(key):
             data[key] = user_input[key]
@@ -225,15 +245,18 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _validate(self.hass, user_input)
+            errors = await _async_validate(self.hass, user_input)
             if not errors:
                 self._data = _clean(user_input)
                 return await self._ask_circuits({})
+        suggested = user_input
+        if suggested is None:
+            suggested = _control_source_suggestions(self.hass)
+            if await self._energy_has_solar():
+                suggested[CONF_USE_ENERGY] = True
         return self.async_show_form(
             step_id="user",
-            data_schema=self.add_suggested_values_to_schema(
-                SCHEMA, user_input or _control_source_suggestions(self.hass)
-            ),
+            data_schema=self.add_suggested_values_to_schema(SCHEMA, suggested),
             errors=errors,
         )
 
@@ -243,7 +266,7 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = _validate(self.hass, user_input)
+            errors = await _async_validate(self.hass, user_input)
             if not errors:
                 self._data = _clean(user_input)
                 return await self._ask_circuits(dict(entry.data.get(CONF_CIRCUITS) or {}))
@@ -256,6 +279,12 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=self.add_suggested_values_to_schema(SCHEMA, suggested),
             errors=errors,
         )
+
+    async def _energy_has_solar(self) -> bool:
+        try:
+            return bool((await energy.async_sources(self.hass))["production"])
+        except Exception:  # noqa: BLE001
+            return False
 
     # -- circuits: Energy dashboard devices that hold others --------------------
 

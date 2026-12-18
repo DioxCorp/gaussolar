@@ -58,6 +58,7 @@ from .const import (
     CONF_BATTERY_SENSOR,
     CONF_WEATHER_ENTITY,
     CONF_GRID_SENSOR,
+    CONF_USE_ENERGY,
     CONF_CHEAP_GRID_ENTITY,
     CONF_STOP_LOADS_ENTITY,
     CONF_RESET_ENTITY,
@@ -240,7 +241,10 @@ class GausSolarManager:
         self.hass = hass
         self.entry = entry
         data = entry.data
-        self.production_sensors: list[str] = list(data[CONF_PRODUCTION_SENSORS])
+        # Production, grid and battery: chosen in the form, or the ones the
+        # Energy dashboard uses (read at start and whenever it changes).
+        self.use_energy: bool = bool(data.get(CONF_USE_ENERGY))
+        self.production_sensors: list[str] = list(data.get(CONF_PRODUCTION_SENSORS) or [])
         self.battery_sensor: str | None = data.get(CONF_BATTERY_SENSOR)
         self.weather_entity: str | None = data.get(CONF_WEATHER_ENTITY)
         self.grid_sensor: str | None = data.get(CONF_GRID_SENSOR)
@@ -364,6 +368,8 @@ class GausSolarManager:
     # -- life cycle -----------------------------------------------------------
 
     async def async_start(self) -> None:
+        if self.use_energy:
+            await self._take_energy_sources()
         await self._refresh_forecast()
         await self._restore()
         if self.automatic:
@@ -374,6 +380,41 @@ class GausSolarManager:
             _LOGGER.info("Start: GausSolar is stopped; relays are left as they are")
         await self._refresh_circuits()
         await self._start_watching()
+
+    async def _take_energy_sources(self) -> None:
+        """Use the sensors the Energy dashboard uses; reload GausSolar when
+        the dashboard changes them (an inverter added, another meter)."""
+        try:
+            sources = await energy.async_sources(self.hass)
+        except Exception:  # noqa: BLE001 - not an API meant for integrations
+            _LOGGER.warning("Could not read the energy dashboard's sources", exc_info=True)
+            sources = energy.sources_from_prefs([])
+        self._energy_sources = sources
+        self.production_sensors = list(sources["production"])
+        self.grid_sensor = sources["grid"]
+        self.battery_sensor = sources["battery"]
+        if not self.production_sensors:
+            _LOGGER.warning(
+                "The energy dashboard has no solar power sensor: nothing will start"
+            )
+        _LOGGER.info(
+            "From the energy dashboard: production %s, grid %s, battery %s",
+            ", ".join(self.production_sensors) or "-",
+            self.grid_sensor or "-",
+            self.battery_sensor or "-",
+        )
+        self.engine = self._new_engine()
+
+        async def changed() -> None:
+            try:
+                now = await energy.async_sources(self.hass)
+            except Exception:  # noqa: BLE001
+                return
+            if now != self._energy_sources:
+                _LOGGER.info("The energy dashboard's sources changed: reloading")
+                self.hass.config_entries.async_schedule_reload(self.entry.entry_id)
+
+        await energy.async_on_change(self.hass, changed)
 
     async def _refresh_circuits(self) -> None:
         """Circuits with a limit and the consumers under them, read from the
@@ -575,6 +616,8 @@ class GausSolarManager:
         self.engine.set_keep_forced(bool(verdict))
 
     async def async_stop(self) -> None:
+        if self.use_energy:
+            await energy.async_on_change(self.hass, None)
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()

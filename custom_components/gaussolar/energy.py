@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import SensorDeviceClass
@@ -341,3 +342,60 @@ def circuit_sensors(
             voltages.append(e)
     words = _tokens(entry.unique_id)
     return _pick(currents, words), _pick(voltages, words)
+
+
+# --- Sources: solar, grid and battery sensors of the dashboard --------------
+
+
+def sources_from_prefs(sources: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """The live sensors the dashboard uses: solar power (all inverters),
+    grid power (positive = from the grid) and battery state of charge."""
+    solar = [
+        str(s["stat_rate"]) for s in sources if s.get("type") == "solar" and s.get("stat_rate")
+    ]
+    grid = next(
+        (str(s["stat_rate"]) for s in sources if s.get("type") == "grid" and s.get("stat_rate")),
+        None,
+    )
+    battery = next(
+        (str(s["stat_soc"]) for s in sources if s.get("type") == "battery" and s.get("stat_soc")),
+        None,
+    )
+    return {"production": solar, "grid": grid, "battery": battery}
+
+
+async def async_sources(hass: HomeAssistant) -> dict[str, Any]:
+    """The dashboard's sources (nothing without Energy)."""
+    if "energy" not in hass.config.components:
+        return sources_from_prefs([])
+    from homeassistant.components.energy.data import async_get_manager
+
+    energy = await async_get_manager(hass)
+    return sources_from_prefs((energy.data or {}).get("energy_sources") or [])
+
+
+_LISTENER = f"{DOMAIN}_energy_listener"
+
+
+async def async_on_change(
+    hass: HomeAssistant, listener: Callable[[], Awaitable[None]] | None
+) -> None:
+    """Call ``listener`` when the dashboard's preferences change (None: stop).
+
+    The dashboard cannot forget a listener, so one is registered for good
+    and passes the call on to the current one.
+    """
+    if "energy" not in hass.config.components:
+        return
+    holder: dict[str, Any] | None = hass.data.get(_LISTENER)
+    if holder is None:
+        from homeassistant.components.energy.data import async_get_manager
+
+        holder = hass.data[_LISTENER] = {"listener": None}
+
+        async def relay() -> None:
+            if holder["listener"] is not None:
+                await holder["listener"]()
+
+        (await async_get_manager(hass)).async_listen_updates(relay)
+    holder["listener"] = listener
