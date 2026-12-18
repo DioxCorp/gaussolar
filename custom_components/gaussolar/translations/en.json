@@ -5,6 +5,7 @@
         "title": "GausSolar",
         "description": "Choose where GausSolar reads solar production and battery, and the house's fixed base load. Loads are added later.",
         "data": {
+          "use_energy_dashboard": "Use the Energy dashboard",
           "production_sensors": "Solar production sensors",
           "battery_sensor": "Battery state of charge sensor (optional)",
           "base_load_w": "Base load",
@@ -15,6 +16,7 @@
           "cycle_reset_entity": "Next cycle reset (optional)"
         },
         "data_description": {
+          "use_energy_dashboard": "Takes the solar production (every inverter), the grid meter and the battery from the ones the Home Assistant Energy dashboard uses, and reads them again whenever it changes (for example, when an inverter is added). When ticked, the next three fields are not used.",
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
           "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
           "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
@@ -29,6 +31,7 @@
         "title": "Change GausSolar global inputs",
         "description": "Change the production sensors, the battery sensor or the base load.",
         "data": {
+          "use_energy_dashboard": "Use the Energy dashboard",
           "production_sensors": "Solar production sensors",
           "battery_sensor": "Battery state of charge sensor (optional)",
           "base_load_w": "Base load",
@@ -39,6 +42,7 @@
           "cycle_reset_entity": "Next cycle reset (optional)"
         },
         "data_description": {
+          "use_energy_dashboard": "Takes the solar production (every inverter), the grid meter and the battery from the ones the Home Assistant Energy dashboard uses, and reads them again whenever it changes (for example, when an inverter is added). When ticked, the next three fields are not used.",
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
           "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
           "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
@@ -60,7 +64,8 @@
       "entity_not_found": "The selected sensor does not exist.",
       "invalid_power_unit": "Production sensors must report W or kW.",
       "invalid_battery_unit": "The battery sensor must report %.",
-      "grid_is_production": "The grid meter cannot be one of the production sensors."
+      "grid_is_production": "The grid meter cannot be one of the production sensors.",
+      "energy_no_solar_power": "The Energy dashboard has no solar source with a power sensor. Add one there or choose the production sensors here."
     },
     "abort": {
       "already_configured": "GausSolar is already configured.",

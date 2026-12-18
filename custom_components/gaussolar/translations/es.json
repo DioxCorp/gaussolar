@@ -5,6 +5,7 @@
         "title": "GausSolar",
         "description": "Elige de dónde lee GausSolar la producción solar y la batería, y el consumo base fijo de la casa. Los consumidores se añaden después.",
         "data": {
+          "use_energy_dashboard": "Usar el panel de Energía",
           "production_sensors": "Sensores de producción solar",
           "battery_sensor": "Sensor de carga de la batería (opcional)",
           "base_load_w": "Consumo base",
@@ -15,6 +16,7 @@
           "cycle_reset_entity": "Próximo reinicio de ciclo (opcional)"
         },
         "data_description": {
+          "use_energy_dashboard": "Toma la producción solar (todos los inversores), el medidor de red y la batería de los que usa el panel de Energía de Home Assistant, y los vuelve a mirar cada vez que cambia (por ejemplo, al añadir un inversor). Si está marcado, los tres campos siguientes no se usan.",
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
           "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
           "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
@@ -29,6 +31,7 @@
         "title": "Cambiar las entradas globales de GausSolar",
         "description": "Cambia los sensores de producción, el sensor de batería o el consumo base.",
         "data": {
+          "use_energy_dashboard": "Usar el panel de Energía",
           "production_sensors": "Sensores de producción solar",
           "battery_sensor": "Sensor de carga de la batería (opcional)",
           "base_load_w": "Consumo base",
@@ -39,6 +42,7 @@
           "cycle_reset_entity": "Próximo reinicio de ciclo (opcional)"
         },
         "data_description": {
+          "use_energy_dashboard": "Toma la producción solar (todos los inversores), el medidor de red y la batería de los que usa el panel de Energía de Home Assistant, y los vuelve a mirar cada vez que cambia (por ejemplo, al añadir un inversor). Si está marcado, los tres campos siguientes no se usan.",
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
           "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
           "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
@@ -60,7 +64,8 @@
       "entity_not_found": "El sensor elegido no existe.",
       "invalid_power_unit": "Los sensores de producción deben medir en W o kW.",
       "invalid_battery_unit": "El sensor de batería debe medir en %.",
-      "grid_is_production": "El medidor de red no puede ser uno de los sensores de producción."
+      "grid_is_production": "El medidor de red no puede ser uno de los sensores de producción.",
+      "energy_no_solar_power": "El panel de Energía no tiene ninguna fuente solar con sensor de potencia. Añádela allí o elige aquí los sensores de producción."
     },
     "abort": {
       "already_configured": "GausSolar ya está configurado.",

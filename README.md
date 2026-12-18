@@ -37,7 +37,7 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 1. HACS → ⋮ → **Custom repositories** → add `https://github.com/DioxCorp/gaussolar` as type **Integration**.
 2. Search for **GausSolar** in HACS and download it.
 3. Restart Home Assistant.
-4. Settings → Devices & services → **Add integration** → GausSolar. Choose the production sensors, the battery sensor (optional), the grid meter (optional), the weather entity (optional), the control source entities (optional) and the base consumption.
+4. Settings → Devices & services → **Add integration** → GausSolar. Tick **Use the Energy dashboard** to take the production (every inverter), grid meter and battery from the Energy dashboard (followed whenever it changes), or choose the production sensors, the battery sensor (optional), the grid meter (optional) by hand; then the weather entity (optional), the control source entities (optional) and the base consumption.
 5. On the GausSolar integration, **Add consumer** for each load: type, name, room, device, relay, meter, nominal power and, for storage heaters, the internal and room probes.
 
 ## Using it
