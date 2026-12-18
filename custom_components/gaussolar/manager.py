@@ -234,8 +234,10 @@ class GausSolarManager:
         self.production_sensors: list[str] = list(data[CONF_PRODUCTION_SENSORS])
         self.battery_sensor: str | None = data.get(CONF_BATTERY_SENSOR)
         self.weather_entity: str | None = data.get(CONF_WEATHER_ENTITY)
-        # Today and tomorrow bad for solar (None: unknown or no forecast).
+        # The day of the next cycle reset and the one after bad for solar
+        # (None: unknown or no forecast); and the last daily forecast read.
         self.bad_weather: bool | None = None
+        self._forecast: list[dict[str, Any]] | None = None
         # Priority: order in which consumers were added, until it is changed
         # in the panel (restored in _restore; new consumers go last).
         self.consumers: list[Consumer] = [
@@ -304,6 +306,9 @@ class GausSolarManager:
             ],
         )
         engine.set_keep_forced(bool(self.bad_weather))
+        old = getattr(self, "engine", None)
+        if old is not None:
+            engine.restore_last_reset(old.last_reset)
         return engine
 
     def temper_range_of(self, consumer: Consumer) -> str | None:
@@ -428,11 +433,12 @@ class GausSolarManager:
         await self._refresh_forecast()
 
     async def _refresh_forecast(self) -> None:
-        """Read today's and tomorrow's forecast; with bad weather the next
-        cycle reset keeps Forced loads. Any failure: unknown (normal reset)."""
+        """Read the daily forecast; with bad weather on the day of the next
+        cycle reset and the one after, that reset keeps Forced loads. Any
+        failure: unknown (normal reset)."""
         if not self.weather_entity:
             return
-        verdict: bool | None = None
+        forecast = None
         try:
             response = await self.hass.services.async_call(
                 "weather",
@@ -442,16 +448,27 @@ class GausSolarManager:
                 return_response=True,
             )
             forecast = (response or {}).get(self.weather_entity, {}).get("forecast")
-            verdict = bad_weather_ahead(
-                forecast, dt_util.now().date(), dt_util.as_local
-            )
         except Exception:  # noqa: BLE001 - no forecast means the normal reset
             _LOGGER.debug("Could not read the forecast of %s", self.weather_entity, exc_info=True)
+        self._forecast = forecast if isinstance(forecast, list) else None
+        self._update_keep_forced()
+        self._notify()
+
+    def _bad_weather_from(self, day) -> bool | None:
+        return bad_weather_ahead(self._forecast, day, dt_util.as_local)
+
+    def _update_keep_forced(self) -> None:
+        """Judge the day of the next reset (midnight or 06:00) and the next."""
+        if not self.weather_entity:
+            return
+        reset = self.engine.next_reset or self.engine.next_reset_after(
+            _naive_local(dt_util.now())
+        )
+        verdict = self._bad_weather_from(reset.date())
         if verdict != self.bad_weather:
-            _LOGGER.info("Bad weather today and tomorrow: %s", verdict)
+            _LOGGER.info("Bad weather on %s and the day after: %s", reset.date(), verdict)
         self.bad_weather = verdict
         self.engine.set_keep_forced(bool(verdict))
-        self._notify()
 
     async def async_stop(self) -> None:
         for unsub in self._unsubs:
@@ -507,7 +524,7 @@ class GausSolarManager:
             # + Templar is kept (it is not reset at the cycle reset), or
             # with bad weather every Forced load, and the ones that filled
             # up go back to Forced.
-            keep = bool(self.bad_weather)
+            keep = bool(self._bad_weather_from(dt_util.now().date()))
             modes = {
                 load_id: mode
                 for load_id, mode in modes.items()
@@ -520,6 +537,7 @@ class GausSolarManager:
         else:
             self.engine.restore_discharged(saved.get("discharged", []))
         self.engine.restore_refill(refill)
+        self.engine.restore_last_reset(_parse_naive(saved.get("last_reset")))
         phases = {}
         for load_id, value in saved.get("forced_phases", {}).items():
             try:
@@ -560,6 +578,9 @@ class GausSolarManager:
                 "ac_modes": dict(sorted(self.ac_modes.items())),
                 "season": self.season,
                 "refill": sorted(self.engine.refill_load_ids),
+                "last_reset": (
+                    self.engine.last_reset.isoformat() if self.engine.last_reset else None
+                ),
                 "order": list(self.engine.priority_order),
                 "automatic": self.automatic,
                 # For a reload of the configuration (see _keep_running).
@@ -672,6 +693,7 @@ class GausSolarManager:
                 self._send(command, now)
             if reset_due is not None and self.engine.next_reset != reset_due:
                 self._heaters_off_for_cool(now)
+                self._update_keep_forced()  # now for the next reset's day
             self._enforce(now, {c.load_id for c in commands})
         else:
             for command in commands:

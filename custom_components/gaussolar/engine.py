@@ -49,6 +49,10 @@ DEFAULT_CUTOFF_GRACE = timedelta(minutes=1)
 DEFAULT_CUTOFF_HOLD = timedelta(minutes=1)
 DEFAULT_CUTOFF_RATIO = 0.10
 DEFAULT_LOAD_READING_TOLERANCE = timedelta(minutes=1)
+# A fallback reset (fixed time) never comes sooner than this after the last
+# reset, so an external reset time (e.g. midnight) and the fixed one (06:00)
+# never make two resets in one day.
+MIN_RESET_GAP = timedelta(hours=12)
 # Internal probe readings above this are invalid (never read as "cold").
 INTERNAL_PROBE_MAX_VALID_C = 125.0
 
@@ -364,6 +368,10 @@ class Engine:
         self._unavailable_since: datetime | None = None
         # Next daily cycle reset; set on the first evaluation.
         self._next_reset: datetime | None = None
+        # Reset time given from outside (a price-based control source);
+        # None = the fixed cycle_reset_time. And when the last reset was.
+        self._external_reset: datetime | None = None
+        self._last_reset: datetime | None = None
         # A load just handed its slot over (finished on its own): since when.
         # The next start then needs only ``handover_delay``.
         self._handover_since: datetime | None = None
@@ -585,11 +593,30 @@ class Engine:
         return self._next_reset
 
     def next_reset_after(self, moment: datetime) -> datetime:
-        """First cycle reset strictly after ``moment``."""
+        """First cycle reset strictly after ``moment``: the external reset
+        time if there is one ahead, else the fixed time (but not sooner than
+        MIN_RESET_GAP after the last reset)."""
+        if self._external_reset is not None and self._external_reset > moment:
+            return self._external_reset
         candidate = datetime.combine(moment.date(), self._config.cycle_reset_time)
-        if candidate <= moment:
+        while candidate <= moment or (
+            self._last_reset is not None and candidate - self._last_reset < MIN_RESET_GAP
+        ):
             candidate += timedelta(days=1)
         return candidate
+
+    def set_external_reset(self, moment: datetime | None) -> None:
+        """Next cycle reset given from outside (None: the fixed time)."""
+        self._external_reset = moment
+        if self._next_reset is not None and self._now is not None:
+            self._next_reset = self.next_reset_after(self._now)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        return self._last_reset
+
+    def restore_last_reset(self, moment: datetime | None) -> None:
+        self._last_reset = moment
 
     @property
     def discharged_load_ids(self) -> frozenset[str]:
@@ -899,6 +926,7 @@ class Engine:
         if self._next_reset is None:
             self._next_reset = self.next_reset_after(now)
         elif now >= self._next_reset:
+            self._last_reset = self._next_reset
             self._next_reset = self.next_reset_after(now)
             commands = self.reset_cycle()
             if commands:
