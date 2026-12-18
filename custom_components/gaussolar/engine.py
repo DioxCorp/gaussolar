@@ -187,6 +187,31 @@ class GlobalConfig:
             previous_pct, previous_max = pct, max_loads
 
 
+@dataclass(frozen=True)
+class CircuitConfig:
+    """A circuit (a floor, a line) with a breaker: its current limit and the
+    loads fed by it. Measured by a meter of its own (passed to evaluate)."""
+
+    circuit_id: str
+    limit_a: float
+    load_ids: frozenset[str]
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.limit_a) or self.limit_a <= 0:
+            raise ValueError("limit_a must be > 0")
+
+
+@dataclass(frozen=True)
+class CircuitReading:
+    """Current through a circuit and its voltage (None = unavailable)."""
+
+    current_a: float | None
+    voltage_v: float | None = None
+
+
+DEFAULT_VOLTAGE_V = 230.0
+
+
 class Purpose(Enum):
     """Why a load is switched on (exclusive, chosen per load)."""
 
@@ -421,6 +446,11 @@ class Engine:
         self._stop_requested = False
         self._cheap = False
         self._peak = False
+        # Circuits with a current limit, their readings at the last
+        # evaluation, and since when each one is above its limit.
+        self._circuits: dict[str, CircuitConfig] = {}
+        self._circuit_readings: dict[str, CircuitReading] = {}
+        self._circuit_over_since: dict[str, datetime] = {}
 
     # -- read-only views ---------------------------------------------------
 
@@ -602,6 +632,8 @@ class Engine:
             deadlines.append(since + config.compressor_rest)
         if self._overload_since is not None:
             deadlines.append(self._overload_since + config.overload_delay)
+        for since in self._circuit_over_since.values():
+            deadlines.append(since + config.overload_delay)
         for changed in self._compressor_changed_at.values():
             settled_at = changed + config.compressor_settle
             if self._now is None or settled_at > self._now:
@@ -908,8 +940,11 @@ class Engine:
         readings: Mapping[str, LoadReading] | None = None,
         battery_pct: float | None = None,
         grid_w: float | None = None,
+        circuits: Mapping[str, CircuitReading] | None = None,
     ) -> list[Command]:
         """Decide what to do now.
+
+        ``circuits``: current through each circuit with a limit, by id.
 
         ``grid_w``: power drawn from the grid in W (negative when sending to
         it), checked against ``contracted_power_w``; None = unavailable.
@@ -928,6 +963,7 @@ class Engine:
         readings = readings or {}
         self._now = now
         self._grid_w = grid_w if grid_w is not None and math.isfinite(grid_w) else None
+        self._circuit_readings = dict(circuits or {})
         self._track_compressors(now, readings)
         commands = self._evaluate(now, production_w, readings, battery_pct)
         self._track_compressors(now, readings)
@@ -983,6 +1019,8 @@ class Engine:
         if commands:
             return commands
         command = self._check_overload(now)
+        if command is None:
+            command = self._check_circuits(now)
         if command is not None:
             return [command]
         commands = self._check_loads(now, readings)
@@ -1140,6 +1178,10 @@ class Engine:
         if victim is None:
             return None
         self._overload_since = now
+        return self._cut(victim)
+
+    def _cut(self, victim: str) -> Command | None:
+        """Switch one load off for an overload: back to Automatic, WAITING."""
         if victim in self._on:
             command = self._turn_off(victim)
             self._reset_start_timer()
@@ -1147,11 +1189,81 @@ class Engine:
         commands = self.set_mode(victim, Mode.AUTO)
         return commands[0] if commands else None
 
-    def _overload_victim(self) -> str | None:
+    # -- circuits ----------------------------------------------------------------
+
+    def set_circuits(self, circuits: Iterable[CircuitConfig]) -> None:
+        """Circuits with a current limit (unknown load ids are ignored)."""
+        self._circuits = {
+            c.circuit_id: replace(c, load_ids=frozenset(c.load_ids) & set(self._by_id))
+            for c in circuits
+        }
+        for circuit_id in list(self._circuit_over_since):
+            if circuit_id not in self._circuits:
+                del self._circuit_over_since[circuit_id]
+
+    @property
+    def circuits(self) -> dict[str, CircuitConfig]:
+        return dict(self._circuits)
+
+    def circuit_over(self, circuit_id: str) -> bool:
+        """The circuit is above its limit (last evaluation)."""
+        return circuit_id in self._circuit_over_since
+
+    def _circuit_current(self, circuit_id: str) -> tuple[float, float] | None:
+        """(current A, voltage V) of a circuit, or None without a reading."""
+        reading = self._circuit_readings.get(circuit_id)
+        if reading is None or reading.current_a is None:
+            return None
+        if not math.isfinite(reading.current_a) or reading.current_a < 0:
+            return None
+        voltage = reading.voltage_v
+        if voltage is None or not math.isfinite(voltage) or voltage < 100:
+            voltage = DEFAULT_VOLTAGE_V
+        return reading.current_a, voltage
+
+    def _fits_circuits(self, load: LoadConfig) -> bool:
+        """Current + start margin x its current stays within the limit of
+        every circuit feeding it. No reading of such a circuit: never."""
+        for circuit in self._circuits.values():
+            if load.load_id not in circuit.load_ids:
+                continue
+            current = self._circuit_current(circuit.circuit_id)
+            if current is None:
+                return False
+            amps, volts = current
+            extra = self._config.start_margin * load.nominal_power_w / volts
+            if amps + extra > circuit.limit_a:
+                return False
+        return True
+
+    def _check_circuits(self, now: datetime) -> Command | None:
+        """A circuit above its limit for ``overload_delay``: cut one of its
+        loads, in the same order as for the contracted power. Without a
+        reading nothing is cut."""
+        for circuit in self._circuits.values():
+            circuit_id = circuit.circuit_id
+            current = self._circuit_current(circuit_id)
+            if current is None or current[0] <= circuit.limit_a:
+                self._circuit_over_since.pop(circuit_id, None)
+                continue
+            since = self._circuit_over_since.setdefault(circuit_id, now)
+            if now - since < self._config.overload_delay:
+                continue
+            victim = self._overload_victim(circuit.load_ids)
+            if victim is None:
+                continue
+            self._circuit_over_since[circuit_id] = now
+            return self._cut(victim)
+        return None
+
+    def _overload_victim(self, members: frozenset[str] | None = None) -> str | None:
         """Automatic loads last started first, then Forced ones (lowest
-        priority first); air conditioners after every other load."""
+        priority first); air conditioners after every other load. Only
+        among ``members`` if given."""
         on = self.relays_on
-        auto = list(reversed(self._on))
+        if members is not None:
+            on = on & members
+        auto = [i for i in reversed(self._on) if i in on]
         forced = [
             load.load_id
             for load in reversed(self._loads)
@@ -1404,6 +1516,7 @@ class Engine:
             )
             and self._fits_contract(candidate)
         )
+        condition_met = condition_met and self._fits_circuits(candidate)
 
         # Dip ended (or still going) and lasted too long: start over.
         if (

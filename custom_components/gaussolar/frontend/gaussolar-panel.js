@@ -440,7 +440,7 @@ function degrees(value) {
 // The snapshot without the readings that change every few seconds: while
 // this stays the same, only those numbers are written into the page (no
 // redraw, so nothing flickers: the toolbar badge, the row under the mouse).
-const LIVE_KEYS = ["production_w", "committed_power_w", "battery_pct", "grid_w"];
+const LIVE_KEYS = ["production_w", "committed_power_w", "battery_pct", "grid_w", "circuits"];
 const LIVE_CONSUMER_KEYS = ["power_w", "room_temp_c", "internal_temp_c", "target_temp_c", "relay_on", "wanted_on"];
 function shapeOf(data) {
   if (!data) return null;
@@ -639,7 +639,8 @@ class GausSolarPanel extends HTMLElement {
         stat("committed", t.committed),
         stat("battery", t.battery),
         stat("atOnce", t.atOnce),
-        data.has_grid ? stat("grid", t.grid) : null
+        data.has_grid ? stat("grid", t.grid) : null,
+        ...(data.circuits || []).map((c) => stat("circuit:" + c.id, c.name || c.id))
       )
     );
 
@@ -1261,6 +1262,13 @@ class GausSolarPanel extends HTMLElement {
         (data.grid_w == null ? "—" : watts(data.grid_w)) +
         (data.contracted_power_w ? " / " + watts(data.contracted_power_w) : "") +
         (data.over_contract ? " · " + t.overLimit : ""),
+      ...Object.fromEntries(
+        (data.circuits || []).map((c) => [
+          "circuit:" + c.id,
+          (c.current_a == null ? "—" : c.current_a.toFixed(1).replace(".", t === TEXT.es ? "," : ".")) +
+            " / " + c.limit_a + " A" + (c.over ? " · " + t.overLimit : ""),
+        ])
+      ),
     };
   }
 

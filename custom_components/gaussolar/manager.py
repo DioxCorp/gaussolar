@@ -61,6 +61,7 @@ from .const import (
     CONF_CHEAP_GRID_ENTITY,
     CONF_STOP_LOADS_ENTITY,
     CONF_RESET_ENTITY,
+    CONF_CIRCUITS,
     CONF_CUTOFF_PCT,
     AC_MULTISPLIT,
     AC_RUNNING_SHARE,
@@ -87,11 +88,15 @@ from .const import (
     KIND_STORAGE_HEATER,
     SUBENTRY_CONSUMER,
 )
+from . import energy
+from .circuits import find_circuits
 from .datalog import DataLog
 from .forecast import bad_weather_ahead
 from .settings import Settings, SettingsError, temper_range_id
 from .engine import (
     Action,
+    CircuitConfig,
+    CircuitReading,
     Command,
     Engine,
     ForcedTemperPhase,
@@ -244,6 +249,16 @@ class GausSolarManager:
         self.stop_loads_entity: str | None = data.get(CONF_STOP_LOADS_ENTITY)
         self.reset_entity: str | None = data.get(CONF_RESET_ENTITY)
         self._external_reset: datetime | None = None
+        # Current limit (A) per circuit (an Energy dashboard device holding
+        # others, by its kWh counter); 0 = none.
+        self.circuit_limits: dict[str, float] = {
+            stat: float(limit)
+            for stat, limit in (data.get(CONF_CIRCUITS) or {}).items()
+            if float(limit) > 0
+        }
+        # Per limited circuit: name and the sensors that measure it.
+        self.circuit_info: dict[str, dict[str, str | None]] = {}
+        self._circuit_configs: list[CircuitConfig] = []
         # The day of the next cycle reset and the one after bad for solar
         # (None: unknown or no forecast); and the last daily forecast read.
         self.bad_weather: bool | None = None
@@ -322,6 +337,7 @@ class GausSolarManager:
         if old is not None:
             engine.restore_last_reset(old.last_reset)
         engine.set_external_reset(getattr(self, "_external_reset", None))
+        engine.set_circuits(getattr(self, "_circuit_configs", []))
         return engine
 
     def temper_range_of(self, consumer: Consumer) -> str | None:
@@ -356,7 +372,70 @@ class GausSolarManager:
             await self._take_relays()
         else:
             _LOGGER.info("Start: GausSolar is stopped; relays are left as they are")
+        await self._refresh_circuits()
         await self._start_watching()
+
+    async def _refresh_circuits(self) -> None:
+        """Circuits with a limit and the consumers under them, read from the
+        Energy dashboard (kept up to date: the user may move devices)."""
+        if not self.circuit_limits:
+            return
+        try:
+            devices = await energy.async_devices(self.hass)
+        except Exception:  # noqa: BLE001 - not an API meant for integrations
+            _LOGGER.warning("Could not read the energy dashboard's devices", exc_info=True)
+            return
+        found = find_circuits(devices, energy.consumer_entries(self.hass, self))
+        configs = []
+        for stat, limit in self.circuit_limits.items():
+            circuit = found.get(stat)
+            if circuit is None:
+                if stat in self.circuit_info or not self._circuit_configs:
+                    _LOGGER.warning(
+                        "Circuit %s no longer holds devices in the energy dashboard", stat
+                    )
+                self.circuit_info.pop(stat, None)
+                continue
+            if stat not in self.circuit_info:
+                current, voltage = energy.circuit_sensors(self.hass, stat, circuit.power_sensor)
+                self.circuit_info[stat] = {
+                    "current": current,
+                    "power": circuit.power_sensor,
+                    "voltage": voltage,
+                }
+            self.circuit_info[stat]["name"] = circuit.name
+            configs.append(CircuitConfig(stat, limit, circuit.load_ids))
+        if configs != self._circuit_configs:
+            for config in configs:
+                _LOGGER.info(
+                    "Circuit %s, %g A: %s",
+                    self.circuit_info[config.circuit_id]["name"],
+                    config.limit_a,
+                    ", ".join(c.name for c in self.consumers if c.id in config.load_ids) or "-",
+                )
+        self._circuit_configs = configs
+        self.engine.set_circuits(configs)
+
+    def circuit_readings(self) -> dict[str, CircuitReading]:
+        """Current (A) and voltage of each limited circuit: its current
+        sensor, or else its power sensor divided by the voltage."""
+        readings = {}
+        for stat, info in self.circuit_info.items():
+            voltage = _float_state(self.hass, info["voltage"])
+            current = None
+            if info["current"]:
+                current = _float_state(self.hass, info["current"])
+                state = self.hass.states.get(info["current"])
+                if current is not None and state is not None:
+                    if state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) == "mA":
+                        current /= 1000
+            elif info["power"]:
+                watts = to_watts(_power_reading(self.hass, info["power"]))
+                if watts is not None:
+                    volts = voltage if voltage and voltage >= 100 else 230.0
+                    current = abs(watts) / volts
+            readings[stat] = CircuitReading(current, voltage)
+        return readings
 
     def _keep_running(self) -> None:
         """A reload of the configuration (adding or editing a consumer, HA
@@ -419,6 +498,10 @@ class GausSolarManager:
         watched = set(self.production_sensors)
         if self.battery_sensor:
             watched.add(self.battery_sensor)
+        for info in self.circuit_info.values():
+            for key in ("current", "power", "voltage"):
+                if info[key]:
+                    watched.add(info[key])
         for entity_id in (
             self.grid_sensor,
             self.cheap_grid_entity,
@@ -668,6 +751,8 @@ class GausSolarManager:
 
     @callback
     def _on_heartbeat(self, now: datetime) -> None:
+        if self.circuit_limits:
+            self.hass.async_create_task(self._refresh_circuits())
         self._evaluate()
         self._log_sample(dt_util.now())
         self.hass.async_create_task(self.log.async_flush())
@@ -708,7 +793,12 @@ class GausSolarManager:
         self._read_control_source()
         reset_due = self.engine.next_reset
         commands = self.engine.evaluate(
-            _naive_local(now), self.production_w, readings, battery, self.grid_w()
+            _naive_local(now),
+            self.production_w,
+            readings,
+            battery,
+            self.grid_w(),
+            self.circuit_readings(),
         )
         if self.automatic:
             for command in commands:
