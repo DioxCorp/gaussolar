@@ -413,6 +413,14 @@ class Engine:
         # evaluation, and since when it is above the contracted power.
         self._grid_w: float | None = None
         self._overload_since: datetime | None = None
+        # Price-based control source (set by the glue). Cheap grid: Charge
+        # loads may run on the grid up to the contracted power. Stop loads
+        # (price peak): every load off but the air conditioners; Forced
+        # ones stay Forced, paused. Requested vs applied, to act on changes.
+        self._cheap_requested = False
+        self._stop_requested = False
+        self._cheap = False
+        self._peak = False
 
     # -- read-only views ---------------------------------------------------
 
@@ -443,6 +451,7 @@ class Engine:
             if self._forced_temper.get(load_id, ForcedTemperPhase.HEATING)
             is ForcedTemperPhase.HEATING
             and load_id not in self._no_reading
+            and not (self._peak and self._by_id[load_id].compressor is None)
         }
         return frozenset(self._on) | forced
 
@@ -546,9 +555,17 @@ class Engine:
         passed over; a load that just doesn't fit is never passed over.
         """
         for load in self._loads:
+            if self._cheap and not self._runs_on_cheap_grid(load):
+                continue
             if self.load_state(load.load_id) is LoadState.WAITING:
                 return load
         return None
+
+    @staticmethod
+    def _runs_on_cheap_grid(load: LoadConfig) -> bool:
+        """On the cheap grid only Charge loads run (storage heaters in
+        Charge, resistive loads): no Templar, no air conditioners."""
+        return load.purpose is Purpose.CHARGE and load.compressor is None
 
     def next_check_at(self) -> datetime | None:
         """Earliest moment a pending timer expires, so the glue can re-evaluate."""
@@ -962,6 +979,9 @@ class Engine:
             commands = self.reset_cycle()
             if commands:
                 return commands
+        commands = self._apply_control(now, production_w)
+        if commands:
+            return commands
         command = self._check_overload(now)
         if command is not None:
             return [command]
@@ -992,6 +1012,7 @@ class Engine:
                 self._unavailable_since = now
             if (
                 self._on
+                and not self._cheap
                 and now - self._unavailable_since
                 >= self._config.production_unavailable_timeout
             ):
@@ -1000,7 +1021,11 @@ class Engine:
 
         self._unavailable_since = None
 
-        if self._on and production_w < self._config.base_load_w + self.committed_power_w:
+        if (
+            self._on
+            and not self._cheap
+            and production_w < self._config.base_load_w + self.committed_power_w
+        ):
             if self._shortfall_since is None:
                 self._shortfall_since = now
             if now - self._shortfall_since >= self._config.stop_delay:
@@ -1014,20 +1039,88 @@ class Engine:
 
     # -- contracted power ------------------------------------------------------
 
+    # -- price-based control source -----------------------------------------
+
+    def set_cheap_grid(self, on: bool) -> None:
+        """Cheap grid window: Charge loads may start on the grid while they
+        fit under the contracted power (needs a contracted power)."""
+        self._cheap_requested = on
+
+    def set_stop_loads(self, on: bool) -> None:
+        """Price peak: every load off except the air conditioners, Forced
+        ones too (they stay Forced and come back afterwards); nothing starts."""
+        self._stop_requested = on
+
+    @property
+    def cheap_grid(self) -> bool:
+        """Running on the cheap grid now (last evaluation)."""
+        return self._cheap
+
+    @property
+    def stopped_for_peak(self) -> bool:
+        return self._peak
+
+    def _apply_control(self, now: datetime, production_w: float | None) -> list[Command]:
+        """Act on changes of the control source."""
+        commands: list[Command] = []
+        peak = self._stop_requested
+        if peak != self._peak:
+            before = self.relays_on
+            self._peak = peak
+            if peak:
+                for load_id in reversed(list(self._on)):
+                    if self._by_id[load_id].compressor is None:
+                        commands.append(self._turn_off(load_id))
+            else:
+                for load_id in self.forced_load_ids:
+                    # Back from the pause: a fresh start for its own checks.
+                    if load_id in self._forced_temper:
+                        self._forced_temper[load_id] = ForcedTemperPhase.FRESH
+                    self._forced_heat_since.pop(load_id, None)
+                    self._below_since.pop(load_id, None)
+                    self._past_grace.discard(load_id)
+            after = self.relays_on
+            on_ids = {c.load_id for c in commands}
+            commands += [
+                Command(i, Action.TURN_OFF) for i in sorted(before - after - on_ids)
+            ]
+            commands += [Command(i, Action.TURN_ON) for i in sorted(after - before)]
+            self._reset_start_timer()
+        cheap = self._cheap_requested and self._config.contracted_power_w is not None
+        if cheap != self._cheap:
+            self._cheap = cheap
+            self._reset_start_timer()
+            self._shortfall_since = None
+            self._battery_shed_since = None
+            if not cheap:
+                # Window over: what the sun does not cover goes off now,
+                # last started first.
+                production = production_w or 0.0
+                while (
+                    self._on
+                    and production < self._config.base_load_w + self.committed_power_w
+                ):
+                    commands.append(self._turn_off(self._on[-1]))
+        return commands
+
     @property
     def over_contract(self) -> bool:
         """The grid draw is above the contracted power (last evaluation)."""
         return self._overload_since is not None
 
     def _fits_contract(self, load: LoadConfig) -> bool:
-        """Grid draw + its power stays below the contracted power minus the
-        safety margin. No limit: always; no grid reading: never."""
+        """Grid draw + start margin x its power stays below the contracted
+        power minus the safety margin. No limit: always; no grid reading:
+        never."""
         limit = self._config.contracted_power_w
         if limit is None:
             return True
         if self._grid_w is None:
             return False
-        return self._grid_w + load.nominal_power_w <= limit - self._config.contract_safety_w
+        return (
+            self._grid_w + self._config.start_margin * load.nominal_power_w
+            <= limit - self._config.contract_safety_w
+        )
 
     def _check_overload(self, now: datetime) -> Command | None:
         """Above the contracted power for ``overload_delay``: cut one load,
@@ -1082,7 +1175,7 @@ class Engine:
         Configured but without a valid reading: the strictest limit.
         """
         limits = self._config.battery_limits
-        if not self._config.has_battery_sensor or not limits:
+        if not self._config.has_battery_sensor or not limits or self._cheap:
             return None
         if not _valid_pct(battery_pct):
             return limits[0][1]
@@ -1108,6 +1201,12 @@ class Engine:
         commands = []
         for load in self._loads:
             load_id = load.load_id
+            if (
+                self._peak
+                and load.compressor is None
+                and self._modes.get(load_id) is Mode.FORCED
+            ):
+                continue  # paused for the price peak
             if load_id in self._forced_temper:
                 command = self._check_forced_temper(now, load, readings.get(load_id))
                 if command is not None:
@@ -1275,7 +1374,7 @@ class Engine:
         one of its own readings is invalid. With low battery nothing starts
         once the limit is reached, and the count only runs while it is not.
         """
-        candidate = self.next_candidate()
+        candidate = None if self._peak else self.next_candidate()
         if candidate is None or (
             self._battery_max_loads is not None
             and len(self.relays_on) >= self._battery_max_loads
@@ -1294,7 +1393,7 @@ class Engine:
         ):
             self._handover_since = None
 
-        condition_met = (
+        condition_met = (self._cheap and self._fits_contract(candidate)) or (
             production_w is not None
             and production_w
             >= start_threshold_w(
@@ -1362,7 +1461,7 @@ class Engine:
 
     def _start_wait(self) -> timedelta:
         """Wait before a start: short when a load has just handed over."""
-        if self._handover_since is not None:
+        if self._handover_since is not None or self._cheap:
             return min(self._config.handover_delay, self._config.start_delay)
         return self._config.start_delay
 

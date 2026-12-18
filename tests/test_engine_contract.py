@@ -53,11 +53,11 @@ def test_contracted_power_must_be_positive():
 
 
 def test_starts_only_if_it_fits_below_the_contract_with_the_margin():
-    # 5750 - 300 = 5450 available; 3900 drawn + 1600 = 5500: does not fit.
+    # 5750 - 300 = 5450 available; 3500 drawn + 1.25 x 1600 = 5500: no.
     e = engine()
-    assert run(e, T0, T0 + m(10), grid=3900) == []
+    assert run(e, T0, T0 + m(10), grid=3500) == []
     e = engine()
-    assert run(e, T0, T0 + m(5), grid=3800) == [(T0 + m(5), [on("radiator_1")])]
+    assert run(e, T0, T0 + m(5), grid=3400) == [(T0 + m(5), [on("radiator_1")])]
 
 
 def test_no_grid_reading_means_no_start_but_no_cut():

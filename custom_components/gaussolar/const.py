@@ -12,6 +12,18 @@ CONF_WEATHER_ENTITY = "weather_entity"
 # Optional grid meter: power drawn from the grid (W, negative when sending
 # to it), checked against the contracted power (Settings).
 CONF_GRID_SENSOR = "grid_sensor"
+# Price-based control source (optional): cheap grid window, price peak stop
+# and the time of the next cycle reset, as Home Assistant entities.
+CONF_CHEAP_GRID_ENTITY = "cheap_grid_entity"
+CONF_STOP_LOADS_ENTITY = "stop_loads_entity"
+CONF_RESET_ENTITY = "cycle_reset_entity"
+# translation_key of the entities a control source integration publishes;
+# found in the entity registry to prefill the form.
+CONTROL_SOURCE_KEYS = {
+    "cheap_grid_loads": CONF_CHEAP_GRID_ENTITY,
+    "stop_loads": CONF_STOP_LOADS_ENTITY,
+    "next_cycle_reset": CONF_RESET_ENTITY,
+}
 
 POWER_UNITS = ("W", "kW")
 BATTERY_UNIT = "%"

@@ -114,7 +114,13 @@ async def test_data_log_every_minute_and_download(hass, hass_ws_client, freezer,
     assert result["filename"] == f"gaussolar-{days[0]}.csv"
     lines = result["content"].splitlines()
     assert lines[0].startswith("time,automatic,production_w")
-    samples = [line for line in lines[1:] if "Radiador 1" in line and line.endswith(",")]
+    header = lines[0].split(",")
+    rows = [dict(zip(header, line.split(","))) for line in lines[1:]]
+    samples = [
+        line
+        for line, row in zip(lines[1:], rows)
+        if row["consumer"] == "Radiador 1" and not row["event"]
+    ]
     assert len(samples) >= 2  # One per minute.
     assert ",2500," in samples[-1]
     await client.send_json_auto_id({"type": "gaussolar/log/day", "day": "../secrets"})

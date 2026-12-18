@@ -39,6 +39,10 @@ from .const import (
     CONF_BATTERY_SENSOR,
     CONF_WEATHER_ENTITY,
     CONF_GRID_SENSOR,
+    CONF_CHEAP_GRID_ENTITY,
+    CONF_STOP_LOADS_ENTITY,
+    CONF_RESET_ENTITY,
+    CONTROL_SOURCE_KEYS,
     CONF_CUTOFF_PCT,
     CONF_ENERGY_PARENT,
     CONF_MEASURE,
@@ -103,8 +107,32 @@ SCHEMA = vol.Schema(
         vol.Optional(CONF_WEATHER_ENTITY): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="weather")
         ),
+        vol.Optional(CONF_CHEAP_GRID_ENTITY): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="binary_sensor")
+        ),
+        vol.Optional(CONF_STOP_LOADS_ENTITY): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="binary_sensor")
+        ),
+        vol.Optional(CONF_RESET_ENTITY): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor", device_class=SensorDeviceClass.TIMESTAMP
+            )
+        ),
     }
 )
+
+CONTROL_SOURCE = (CONF_CHEAP_GRID_ENTITY, CONF_STOP_LOADS_ENTITY, CONF_RESET_ENTITY)
+
+
+def _control_source_suggestions(hass: HomeAssistant) -> dict[str, str]:
+    """Entities of a price-based control source integration, found in the
+    registry by their translation_key, to prefill the form."""
+    found: dict[str, str] = {}
+    for entry in er.async_get(hass).entities.values():
+        key = CONTROL_SOURCE_KEYS.get(entry.translation_key or "")
+        if key and key not in found and entry.platform != DOMAIN and not entry.disabled:
+            found[key] = entry.entity_id
+    return found
 
 
 def _unit_of(hass: HomeAssistant, entity_id: str) -> str | None:
@@ -168,8 +196,9 @@ def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
         data[CONF_BATTERY_SENSOR] = user_input[CONF_BATTERY_SENSOR]
     if user_input.get(CONF_GRID_SENSOR):
         data[CONF_GRID_SENSOR] = user_input[CONF_GRID_SENSOR]
-    if user_input.get(CONF_WEATHER_ENTITY):
-        data[CONF_WEATHER_ENTITY] = user_input[CONF_WEATHER_ENTITY]
+    for key in (CONF_WEATHER_ENTITY, *CONTROL_SOURCE):
+        if user_input.get(key):
+            data[key] = user_input[key]
     return data
 
 
@@ -200,7 +229,7 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                SCHEMA, user_input or {}
+                SCHEMA, user_input or _control_source_suggestions(self.hass)
             ),
             errors=errors,
         )
@@ -215,11 +244,13 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
             if not errors:
                 # The entry's update listener reloads GausSolar.
                 return self.async_update_and_abort(entry, data=_clean(user_input))
+        suggested = user_input or dict(entry.data)
+        if user_input is None and not any(k in entry.data for k in CONTROL_SOURCE):
+            # None chosen yet: propose a control source found since.
+            suggested = {**_control_source_suggestions(self.hass), **suggested}
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=self.add_suggested_values_to_schema(
-                SCHEMA, user_input or dict(entry.data)
-            ),
+            data_schema=self.add_suggested_values_to_schema(SCHEMA, suggested),
             errors=errors,
         )
 
