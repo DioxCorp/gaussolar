@@ -137,3 +137,4 @@ async def test_form_needs_a_solar_power_sensor_in_the_dashboard(hass: HomeAssist
         result["flow_id"], {CONF_USE_ENERGY: False, CONF_BASE_LOAD_W: 600}
     )
     assert result["errors"] == {CONF_PRODUCTION_SENSORS: "production_required"}
+
