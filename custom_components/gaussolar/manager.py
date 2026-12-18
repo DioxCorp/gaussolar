@@ -58,6 +58,9 @@ from .const import (
     CONF_BATTERY_SENSOR,
     CONF_WEATHER_ENTITY,
     CONF_GRID_SENSOR,
+    CONF_CHEAP_GRID_ENTITY,
+    CONF_STOP_LOADS_ENTITY,
+    CONF_RESET_ENTITY,
     CONF_CUTOFF_PCT,
     AC_MULTISPLIT,
     AC_RUNNING_SHARE,
@@ -236,6 +239,11 @@ class GausSolarManager:
         self.battery_sensor: str | None = data.get(CONF_BATTERY_SENSOR)
         self.weather_entity: str | None = data.get(CONF_WEATHER_ENTITY)
         self.grid_sensor: str | None = data.get(CONF_GRID_SENSOR)
+        # Price-based control source (optional entities).
+        self.cheap_grid_entity: str | None = data.get(CONF_CHEAP_GRID_ENTITY)
+        self.stop_loads_entity: str | None = data.get(CONF_STOP_LOADS_ENTITY)
+        self.reset_entity: str | None = data.get(CONF_RESET_ENTITY)
+        self._external_reset: datetime | None = None
         # The day of the next cycle reset and the one after bad for solar
         # (None: unknown or no forecast); and the last daily forecast read.
         self.bad_weather: bool | None = None
@@ -313,6 +321,7 @@ class GausSolarManager:
         old = getattr(self, "engine", None)
         if old is not None:
             engine.restore_last_reset(old.last_reset)
+        engine.set_external_reset(getattr(self, "_external_reset", None))
         return engine
 
     def temper_range_of(self, consumer: Consumer) -> str | None:
@@ -410,8 +419,14 @@ class GausSolarManager:
         watched = set(self.production_sensors)
         if self.battery_sensor:
             watched.add(self.battery_sensor)
-        if self.grid_sensor:
-            watched.add(self.grid_sensor)
+        for entity_id in (
+            self.grid_sensor,
+            self.cheap_grid_entity,
+            self.stop_loads_entity,
+            self.reset_entity,
+        ):
+            if entity_id:
+                watched.add(entity_id)
         for consumer in self.consumers:
             watched.add(consumer.switch)
             for entity_id in (
@@ -690,6 +705,7 @@ class GausSolarManager:
                 internal_temp_c=_float_state(self.hass, consumer.internal_probe),
             )
         battery = _float_state(self.hass, self.battery_sensor)
+        self._read_control_source()
         reset_due = self.engine.next_reset
         commands = self.engine.evaluate(
             _naive_local(now), self.production_w, readings, battery, self.grid_w()
@@ -710,6 +726,34 @@ class GausSolarManager:
                 self._log_event(now, consumer, f"would_{_service(command)}")
         self._schedule()
         self._after_change()
+
+    @callback
+    def _read_control_source(self) -> None:
+        """Pass the control source's entities to the engine. Unavailable or
+        missing = off, and the fixed reset time."""
+        self.engine.set_cheap_grid(self._is_on(self.cheap_grid_entity))
+        self.engine.set_stop_loads(self._is_on(self.stop_loads_entity))
+        reset = self._reset_from_source()
+        if reset != self._external_reset:
+            _LOGGER.info("Next cycle reset from the control source: %s", reset)
+            self._external_reset = reset
+            self.engine.set_external_reset(reset)
+            self._update_keep_forced()  # the reset's day may have changed
+
+    def _is_on(self, entity_id: str | None) -> bool:
+        if not entity_id:
+            return False
+        state = self.hass.states.get(entity_id)
+        return state is not None and state.state == STATE_ON
+
+    def _reset_from_source(self) -> datetime | None:
+        if not self.reset_entity:
+            return None
+        state = self.hass.states.get(self.reset_entity)
+        moment = dt_util.parse_datetime(state.state) if state else None
+        if moment is None or moment.tzinfo is None:
+            return None
+        return _naive_local(moment)
 
     @callback
     def _after_change(self) -> None:
@@ -1079,6 +1123,8 @@ class GausSolarManager:
             "battery_pct": _float_state(self.hass, self.battery_sensor),
             "grid_w": self.grid_w(),
             "committed_w": self.engine.committed_power_w,
+            "cheap_grid": self.engine.cheap_grid,
+            "stopped_for_peak": self.engine.stopped_for_peak,
         }
 
     def _log_event(self, now: datetime, consumer: Consumer, event: str) -> None:

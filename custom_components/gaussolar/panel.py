@@ -149,6 +149,8 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
         "grid_w": manager.grid_w(),
         "contracted_power_w": engine.config.contracted_power_w,
         "over_contract": engine.over_contract,
+        "cheap_grid": engine.cheap_grid,
+        "stopped_for_peak": engine.stopped_for_peak,
         "consumers": consumers,
         "temper_ranges": [
             {"id": range_id, "low": low, "high": high}

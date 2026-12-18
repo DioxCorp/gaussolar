@@ -40,7 +40,10 @@ COLUMNS = (
     "internal_c",
     "room_c",
     "event",
-    "grid_w",  # added in 0.4: last, so older files keep their columns
+    # Added in 0.4: last, so older files keep their columns.
+    "grid_w",
+    "cheap_grid",
+    "stopped_for_peak",
 )
 
 

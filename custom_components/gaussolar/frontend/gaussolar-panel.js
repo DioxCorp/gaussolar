@@ -14,6 +14,8 @@ const TEXT = {
     automatic: "Automático",
     seasonHeat: "Modo calor",
     badWeather: "Mal tiempo previsto: en el próximo reinicio de ciclo, los forzados siguen en Forzado.",
+    cheapGrid: "Red barata: los acumuladores en Carga y las cargas resistivas pueden encenderse con la red, sin pasar de la potencia contratada.",
+    peakStop: "Precio de pico: todo apagado salvo los aires acondicionados. Los forzados vuelven a encenderse al acabar.",
     seasonCool: "Modo frío",
     seasonLabel: "Modo general",
     seasonHeatText: "Calor: funcionan los acumuladores y los aires acondicionados, en Calor.",
@@ -130,6 +132,8 @@ const TEXT = {
     automatic: "Automatic",
     seasonHeat: "Heat mode",
     badWeather: "Bad weather forecast: forced loads stay Forced at the next cycle reset.",
+    cheapGrid: "Cheap grid: storage heaters in Charge and resistive loads may run on the grid, within the contracted power.",
+    peakStop: "Price peak: everything off except the air conditioners. Forced loads come back on afterwards.",
     seasonCool: "Cool mode",
     seasonLabel: "Season",
     seasonHeatText: "Heat: storage heaters and air conditioners (in Heat) run.",
@@ -436,7 +440,7 @@ function degrees(value) {
 // The snapshot without the readings that change every few seconds: while
 // this stays the same, only those numbers are written into the page (no
 // redraw, so nothing flickers: the toolbar badge, the row under the mouse).
-const LIVE_KEYS = ["production_w", "committed_power_w", "battery_pct"];
+const LIVE_KEYS = ["production_w", "committed_power_w", "battery_pct", "grid_w"];
 const LIVE_CONSUMER_KEYS = ["power_w", "room_temp_c", "internal_temp_c", "target_temp_c", "relay_on", "wanted_on"];
 function shapeOf(data) {
   if (!data) return null;
@@ -596,6 +600,8 @@ class GausSolarPanel extends HTMLElement {
       { class: "card control", "aria-live": "polite", title: data.automatic ? t.automaticText : t.stoppedText },
       el("div", { class: "top" }, el("div", { class: "state" }, el("span", { class: "dot" }), data.automatic ? t.automatic : t.stopped), this._seasonToggle(data, t)),
       data.bad_weather ? el("div", { class: "weather" }, "🌧 " + t.badWeather) : null,
+      data.stopped_for_peak ? el("div", { class: "weather" }, "⛔ " + t.peakStop) : null,
+      data.cheap_grid && !data.stopped_for_peak ? el("div", { class: "weather" }, "🌙 " + t.cheapGrid) : null,
       data.automatic
         ? el("button", { type: "button", class: "pill stop", onclick: () => this._setAutomatic(false) }, t.stop)
         : el("button", { type: "button", class: "pill resume", onclick: () => { if (confirm(t.confirmResume)) this._setAutomatic(true); } }, t.resume)

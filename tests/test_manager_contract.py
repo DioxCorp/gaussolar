@@ -49,7 +49,7 @@ async def test_no_start_while_it_would_not_fit(hass, freezer, relays):
     midday(freezer)
     await setup(hass)
     hass.states.async_set("sensor.pv", "3000", W)
-    hass.states.async_set("sensor.grid", "3500", W)  # 3500 + 1600 > 5000 - 300
+    hass.states.async_set("sensor.grid", "3500", W)  # 3500 + 1.25 x 1600 > 5000 - 300
     await advance(hass, freezer, 6)
     assert state(hass, "switch.rad1") == "off"
     hass.states.async_set("sensor.grid", "2000", W)
