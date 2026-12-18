@@ -138,6 +138,7 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
     return {
         "automatic": manager.automatic,
         "season": manager.season,
+        "bad_weather": manager.bad_weather,
         "production_w": manager.production_w,
         "committed_power_w": engine.committed_power_w,
         "has_battery": manager.battery_sensor is not None,

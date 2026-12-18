@@ -13,6 +13,7 @@ const TEXT = {
     manage: "Consumidores",
     automatic: "Automático",
     seasonHeat: "Modo calor",
+    badWeather: "Mal tiempo hoy y mañana: en el reinicio de ciclo, los forzados siguen en Forzado.",
     seasonCool: "Modo frío",
     seasonLabel: "Modo general",
     seasonHeatText: "Calor: funcionan los acumuladores y los aires acondicionados, en Calor.",
@@ -120,6 +121,7 @@ const TEXT = {
     manage: "Consumers",
     automatic: "Automatic",
     seasonHeat: "Heat mode",
+    badWeather: "Bad weather today and tomorrow: forced loads stay Forced at the cycle reset.",
     seasonCool: "Cool mode",
     seasonLabel: "Season",
     seasonHeatText: "Heat: storage heaters and air conditioners (in Heat) run.",
@@ -323,6 +325,7 @@ li .chip { width: 104px; justify-content: center; padding: 0 8px; flex: none; } 
 .season button.cool[aria-pressed="true"] { background: #0284C7; }
 .season button:focus-visible { outline: 2px solid var(--gs-primary); outline-offset: 2px; }
 .control .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.control .weather { font-size: 13px; color: var(--gs-muted); line-height: 1.4; }
 .control .text { font-size: 14px; color: var(--gs-muted); margin-top: 4px; line-height: 1.4; }
 .pill.stop { border: none; background: #e53935; color: #fff; font-weight: 700; height: 48px; border-radius: 24px; width: 100%; }
 .pill.resume { border: none; background: #43a047; color: #fff; font-weight: 700; height: 48px; border-radius: 24px; width: 100%; }
@@ -576,6 +579,7 @@ class GausSolarPanel extends HTMLElement {
       "section",
       { class: "card control", "aria-live": "polite", title: data.automatic ? t.automaticText : t.stoppedText },
       el("div", { class: "top" }, el("div", { class: "state" }, el("span", { class: "dot" }), data.automatic ? t.automatic : t.stopped), this._seasonToggle(data, t)),
+      data.bad_weather ? el("div", { class: "weather" }, "🌧 " + t.badWeather) : null,
       data.automatic
         ? el("button", { type: "button", class: "pill stop", onclick: () => this._setAutomatic(false) }, t.stop)
         : el("button", { type: "button", class: "pill resume", onclick: () => { if (confirm(t.confirmResume)) this._setAutomatic(true); } }, t.resume)

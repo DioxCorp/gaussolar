@@ -37,6 +37,7 @@ from .const import (
     CONF_AREA,
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
+    CONF_WEATHER_ENTITY,
     CONF_CUTOFF_PCT,
     CONF_ENERGY_PARENT,
     CONF_MEASURE,
@@ -93,6 +94,9 @@ SCHEMA = vol.Schema(
                 mode=selector.NumberSelectorMode.BOX,
             )
         ),
+        vol.Optional(CONF_WEATHER_ENTITY): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="weather")
+        ),
     }
 )
 
@@ -146,6 +150,8 @@ def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
     }
     if user_input.get(CONF_BATTERY_SENSOR):
         data[CONF_BATTERY_SENSOR] = user_input[CONF_BATTERY_SENSOR]
+    if user_input.get(CONF_WEATHER_ENTITY):
+        data[CONF_WEATHER_ENTITY] = user_input[CONF_WEATHER_ENTITY]
     return data
 
 

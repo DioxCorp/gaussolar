@@ -7,12 +7,14 @@
         "data": {
           "production_sensors": "Solar production sensors",
           "battery_sensor": "Battery state of charge sensor (optional)",
-          "base_load_w": "Base load"
+          "base_load_w": "Base load",
+          "weather_entity": "Weather forecast (optional)"
         },
         "data_description": {
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
           "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
-          "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W."
+          "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
+          "weather_entity": "A weather entity with a daily forecast. If today and tomorrow are forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset (and the ones that filled up go back to Forced), so you do not have to force them every day without sun."
         }
       },
       "reconfigure": {
@@ -21,12 +23,14 @@
         "data": {
           "production_sensors": "Solar production sensors",
           "battery_sensor": "Battery state of charge sensor (optional)",
-          "base_load_w": "Base load"
+          "base_load_w": "Base load",
+          "weather_entity": "Weather forecast (optional)"
         },
         "data_description": {
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
           "battery_sensor": "Battery charge in %. Without it, the low-battery rules do not apply. If it is configured but unavailable, the battery counts as low.",
-          "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W."
+          "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
+          "weather_entity": "A weather entity with a daily forecast. If today and tomorrow are forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset (and the ones that filled up go back to Forced), so you do not have to force them every day without sun."
         }
       }
     },
@@ -227,6 +231,9 @@
     "binary_sensor": {
       "battery_low": {
         "name": "Low battery"
+      },
+      "bad_weather": {
+        "name": "Bad weather: forced loads kept"
       }
     },
     "select": {

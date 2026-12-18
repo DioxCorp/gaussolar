@@ -7,12 +7,14 @@
         "data": {
           "production_sensors": "Sensores de producción solar",
           "battery_sensor": "Sensor de carga de la batería (opcional)",
-          "base_load_w": "Consumo base"
+          "base_load_w": "Consumo base",
+          "weather_entity": "Previsión del tiempo (opcional)"
         },
         "data_description": {
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
           "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
-          "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W."
+          "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
+          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si hoy y mañana se prevén nublados, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado (y los que se llenaron vuelven a Forzado), para no tener que forzarlos cada día sin sol."
         }
       },
       "reconfigure": {
@@ -21,12 +23,14 @@
         "data": {
           "production_sensors": "Sensores de producción solar",
           "battery_sensor": "Sensor de carga de la batería (opcional)",
-          "base_load_w": "Consumo base"
+          "base_load_w": "Consumo base",
+          "weather_entity": "Previsión del tiempo (opcional)"
         },
         "data_description": {
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
           "battery_sensor": "Carga de la batería en %. Sin él no se aplican las reglas de batería baja. Si está configurado pero no disponible, la batería cuenta como baja.",
-          "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W."
+          "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
+          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si hoy y mañana se prevén nublados, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado (y los que se llenaron vuelven a Forzado), para no tener que forzarlos cada día sin sol."
         }
       }
     },
@@ -227,6 +231,9 @@
     "binary_sensor": {
       "battery_low": {
         "name": "Batería baja"
+      },
+      "bad_weather": {
+        "name": "Mal tiempo: se mantienen los forzados"
       }
     },
     "select": {
