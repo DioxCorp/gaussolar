@@ -122,32 +122,26 @@
           "data": {
             "switch": "Qué lo enciende (relé)",
             "power_sensor": "Medidor de consumo",
-            "nominal_power_w": "Potencia nominal",
-            "energy_parent": "Incluido en (Energía)"
+            "nominal_power_w": "Potencia nominal"
           },
           "data_description": {
             "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
             "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Se puede compartir entre consumidores.",
-            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido.",
-            "energy_parent": "Opcional, y casi siempre vacío. Solo si otro medidor más grande ya mide este consumidor junto con otros (por ejemplo, el medidor de una planta) y ese medidor está en Energía → Dispositivos individuales: elígelo aquí para que no se cuente dos veces. No elijas el contador del propio consumidor."
+            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido."
           }
         },
         "appliance_ac": {
-          "title": "Termostato, tipo, consumo y medidor",
-          "description": "Datos de «{name}». Se propone el termostato del aire; el medidor lo eliges tú.",
+          "title": "Termostato, tipo y consumo",
+          "description": "Datos de «{name}». Se propone el termostato del aire; el medidor se elige en la pantalla siguiente.",
           "data": {
             "switch": "Termostato del aire",
             "ac_system": "Tipo de aire",
-            "nominal_power_w": "Consumo máximo",
-            "power_sensor": "Medidor de consumo",
-            "energy_parent": "Incluido en (Energía)"
+            "nominal_power_w": "Consumo máximo"
           },
           "data_description": {
             "switch": "El termostato (entidad climate) del aire. GausSolar lo pone en Frío o Calor para encenderlo y en Apagado para apagarlo; la consigna, el ventilador y los presets los dejas tú. Cada termostato solo puede pertenecer a un consumidor.",
-            "ac_system": "Individual: una unidad exterior para este aire. Multisplit: varias unidades interiores en una misma exterior (con el mismo medidor, o sin medidor). Cuando se apagan todas las unidades de un compresor, ninguna vuelve a encenderse hasta pasada la pausa del compresor (Ajustes).",
-            "nominal_power_w": "El consumo máximo admisible de esta unidad, en W (mínimo 500 W); en un multisplit, el de la unidad interior. Pasado el arranque, un aire suele gastar la mitad: eso es lo que GausSolar reserva al encenderlo.",
-            "power_sensor": "Opcional: cualquier medidor de potencia, aunque sea de otro dispositivo (por ejemplo una pinza Shelly en la unidad exterior). Las unidades de un multisplit eligen el mismo. Pasados 5 minutos sin encender ni apagar ninguna, GausSolar se fía de lo que mide en vez de lo reservado. En un aire no se aplica la regla de 1/10.",
-            "energy_parent": "Opcional, y casi siempre vacío. Solo si otro medidor más grande ya mide este consumidor junto con otros y ese medidor está en Energía → Dispositivos individuales."
+            "ac_system": "Individual: una máquina exterior solo para este aire. Multisplit: varias unidades interiores en una misma máquina exterior; la máquina (su medidor y su circuito) se da de alta con la primera unidad y las demás solo la eligen. Cuando se apagan todas las unidades de una máquina, ninguna vuelve a encenderse hasta pasada la pausa del compresor (Ajustes).",
+            "nominal_power_w": "El consumo máximo admisible de esta unidad, en W (mínimo 500 W); en un multisplit, el de la unidad interior. Pasado el arranque, un aire suele gastar la mitad: eso es lo que GausSolar reserva al encenderlo."
           }
         },
         "appliance_measured": {
@@ -156,14 +150,12 @@
           "data": {
             "switch": "Qué lo enciende (relé)",
             "power_sensor": "Medidor de consumo",
-            "nominal_power_w": "Potencia nominal",
-            "energy_parent": "Incluido en (Energía)"
+            "nominal_power_w": "Potencia nominal"
           },
           "data_description": {
             "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
             "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Se puede compartir entre consumidores.",
-            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido.",
-            "energy_parent": "Opcional, y casi siempre vacío. Solo si otro medidor más grande ya mide este consumidor junto con otros (por ejemplo, el medidor de una planta) y ese medidor está en Energía → Dispositivos individuales: elígelo aquí para que no se cuente dos veces. No elijas el contador del propio consumidor."
+            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido."
           }
         },
         "internal_probe": {
@@ -185,6 +177,38 @@
           "data_description": {
             "room_temp_sensor": "Se muestra en el termostato de la habitación junto a la consigna (23 °C por defecto). Se puede compartir con otros consumidores. No aparecen las sondas internas."
           }
+        },
+        "ac_machine": {
+          "title": "Máquina exterior",
+          "description": "«{name}» es una unidad interior de multisplit. Elige la máquina exterior a la que va conectada: su medidor y el circuito del que cuelga ya están puestos y se comparten. O crea una máquina nueva.",
+          "data": {
+            "ac_machine": "Máquina exterior"
+          },
+          "data_description": {
+            "ac_machine": "Cada máquina se muestra con su medidor y las unidades interiores que ya tiene."
+          }
+        },
+        "ac_meter": {
+          "title": "Medidor del aire",
+          "description": "El medidor de consumo de la máquina exterior de «{name}» (por ejemplo una pinza en su circuito). Elígelo de la lista del panel de Energía o, si no está allí, cualquier sensor de potencia. Opcional: sin medidor, GausSolar estima su consumo.",
+          "data": {
+            "energy_meter": "Medidor del panel de Energía",
+            "other_meter": "Otro medidor (si no está en Energía)"
+          },
+          "data_description": {
+            "energy_meter": "Los dispositivos del panel de Energía con sensor de potencia, por su nombre. Se propone el de la misma habitación que parezca un aire.",
+            "other_meter": "Cualquier sensor de potencia. Rellena solo uno de los dos campos."
+          }
+        },
+        "circuit": {
+          "title": "De qué circuito cuelga",
+          "description": "¿Hay otro medidor más grande que ya mide «{name}» junto con otros (una planta, una línea, un circuito propio desde el cuadro)? Elígelo; si no, déjalo vacío. Es el circuito que se usa para el límite de corriente. {in_energy}",
+          "data": {
+            "energy_parent": "Cuelga de"
+          },
+          "data_description": {
+            "energy_parent": "Los dispositivos del panel de Energía. Cuenta de dónde viene el cable, no dónde está el aparato: un aire con su propio circuito desde el cuadro no cuelga de la planta donde está la unidad interior."
+          }
         }
       },
       "error": {
@@ -198,11 +222,12 @@
         "probe_in_use": "Esa sonda ya no está disponible. Elige otra.",
         "probe_is_internal": "Esa sonda es una sonda interna; no se puede usar como sonda de ambiente.",
         "invalid_temperature_unit": "La sonda debe medir en °C.",
-        "parent_is_own_counter": "Ese es el contador del propio consumidor. Deja este campo vacío salvo que otro medidor (por ejemplo, el de una planta) lo incluya.",
         "no_consumption": "No ha consumido al encender el relé: puede que ya esté caliente (su termostato lo tiene cortado) o que el medidor no responda. Prueba cuando esté frío. No se ha cambiado nada.",
         "nominal_power_required": "Escribe la potencia nominal, o marca «Medir la potencia ahora» para conocerla.",
         "measure_not_possible": "No se ha podido medir: el aparato no tiene un relé libre y un medidor de consumo. Escribe la potencia nominal a mano.",
-        "wrong_control": "Elige un relé (switch) para una carga resistiva o un acumulador, y el termostato (climate) para un aire acondicionado."
+        "wrong_control": "Elige un relé (switch) para una carga resistiva o un acumulador, y el termostato (climate) para un aire acondicionado.",
+        "meter_choose_one": "Elige un medidor de la lista o uno de otro sensor, no los dos.",
+        "meter_of_other_machine": "Ese medidor ya es de otra máquina de aire. Para otra unidad interior del mismo multisplit, elige Multisplit y esa máquina."
       },
       "progress": {
         "measuring": "Midiendo el consumo de «{name}»: el relé está encendido unos 20 segundos…"

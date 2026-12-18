@@ -9,10 +9,12 @@ from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.gaussolar import energy
 from custom_components.gaussolar.const import (
     CONF_AC_SYSTEM,
     CONF_AREA,
@@ -155,15 +157,33 @@ def options(result, field: str) -> list[str]:
     raise KeyError(field)
 
 
-async def start(hass, entry, kind, name, device_id):
+async def start(hass, entry, kind, name, device_id, area=None):
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, SUBENTRY_CONSUMER),
         context={"source": config_entries.SOURCE_USER},
     )
     assert result["step_id"] == "user"
-    return await step(
-        hass, result, {CONF_KIND: kind, CONF_NAME: name, CONF_DEVICE: device_id}
-    )
+    data = {CONF_KIND: kind, CONF_NAME: name, CONF_DEVICE: device_id}
+    if area:
+        data[CONF_AREA] = area
+    return await step(hass, result, data)
+
+
+@pytest.fixture
+def dashboard(monkeypatch) -> dict:
+    """A fake Energy dashboard: its devices, and the parents set from the form."""
+    data = {"devices": [], "parents": []}
+
+    async def devices(hass):
+        return [dict(d) for d in data["devices"]]
+
+    async def set_parent(hass, meter, counter, parent):
+        data["parents"].append((meter, counter, parent))
+        return True
+
+    monkeypatch.setattr(energy, "async_devices", devices)
+    monkeypatch.setattr(energy, "async_set_parent", set_parent)
+    return data
 
 
 async def step(hass, result, user_input):
@@ -210,26 +230,27 @@ async def test_nominal_power_below_500_w_is_an_error(hass, entry, devices):
     assert result["errors"] == {CONF_NOMINAL_POWER_W: "nominal_power_too_low"}
 
 
-async def test_own_counter_cannot_be_its_energy_parent(hass, entry, devices):
-    power = er.async_get(hass).async_get("sensor.boiler_power")
-    er.async_get(hass).async_get_or_create(
-        "sensor", "test", "boiler-energy", device_id=power.device_id,
-        suggested_object_id="boiler_energy",
-        original_device_class="energy", unit_of_measurement="kWh",
-    )
+async def test_circuit_step_lists_the_energy_dashboard(hass, entry, devices, dashboard):
+    dashboard["devices"] = [
+        {"stat_consumption": "sensor.floor_kwh", "name": "Segunda planta"},
+        {"stat_consumption": "sensor.boiler_kwh", "name": "Termo", "stat_rate": "sensor.boiler_power",
+         "included_in_stat": "sensor.floor_kwh"},
+        {"stat_consumption": "sensor.inside_kwh", "name": "Inside the boiler",
+         "included_in_stat": "sensor.boiler_kwh"},
+    ]
     result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
-    data = {
-        CONF_SWITCH: "switch.boiler",
-        CONF_POWER_SENSOR: "sensor.boiler_power",
-        CONF_NOMINAL_POWER_W: 1700,
-        CONF_ENERGY_PARENT: "sensor.boiler_energy",
-    }
-    result = await step(hass, result, data)
-    assert result["errors"] == {CONF_ENERGY_PARENT: "parent_is_own_counter"}
-    data[CONF_ENERGY_PARENT] = "sensor.floor_energy"
-    result = await step(hass, result, data)
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "switch.boiler", CONF_POWER_SENSOR: "sensor.boiler_power", CONF_NOMINAL_POWER_W: 1700},
+    )
+    assert result["step_id"] == "circuit"
+    # Not itself nor what hangs from it; prefilled with what Energy says.
+    assert options(result, CONF_ENERGY_PARENT) == ["sensor.floor_kwh"]
+    assert suggested(result, CONF_ENERGY_PARENT) == "sensor.floor_kwh"
+    result = await step(hass, result, {})  # emptied: hangs from nothing
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert consumers(entry)["Termo"][CONF_ENERGY_PARENT] == "sensor.floor_energy"
+    assert CONF_ENERGY_PARENT not in consumers(entry)["Termo"]
+    assert dashboard["parents"] == [("sensor.boiler_power", None, None)]
 
 
 async def test_relay_belongs_to_one_consumer_but_meter_may_be_shared(
@@ -575,19 +596,15 @@ def add_ac_device(hass: HomeAssistant, name: str = "split") -> str:
     return device.id
 
 
-async def test_air_conditioner_asks_for_its_thermostat(hass, entry, devices):
+async def test_air_conditioner_asks_for_its_thermostat_then_its_meter(hass, entry, devices):
     device_id = add_ac_device(hass)
     result = await start(hass, entry, "air_conditioner", "Split", device_id)
     assert result["step_id"] == "appliance_ac"
     assert suggested(result, CONF_SWITCH) == "climate.split"
-    # Its meter is chosen by hand: often a clamp on another device.
-    assert suggested(result, CONF_POWER_SENSOR) is None
     assert suggested(result, CONF_AC_SYSTEM) == "single"
-
-    result = await step(
-        hass, result,
-        {CONF_SWITCH: "climate.split", CONF_POWER_SENSOR: "sensor.split_power", CONF_NOMINAL_POWER_W: 1000},
-    )
+    result = await step(hass, result, {CONF_SWITCH: "climate.split", CONF_NOMINAL_POWER_W: 1000})
+    assert result["step_id"] == "ac_meter"
+    result = await step(hass, result, {"other_meter": "sensor.split_power"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert consumers(entry)["Split"] == {
         CONF_KIND: "air_conditioner",
@@ -600,25 +617,69 @@ async def test_air_conditioner_asks_for_its_thermostat(hass, entry, devices):
     }
 
 
-async def test_multisplit_units_share_a_meter(hass, entry, devices):
+async def test_air_conditioner_meter_from_the_energy_dashboard(hass, entry, devices, dashboard):
+    area = ar.async_get(hass).async_create("Alvaro")
+    device_id = add_ac_device(hass)
+    meter_device = add_ac_device(hass, "plug")  # a meter elsewhere, in the same room
+    dr.async_get(hass).async_update_device(meter_device, area_id=area.id)
+    dashboard["devices"] = [
+        {"stat_consumption": "sensor.floor_kwh", "name": "Segunda planta"},
+        {"stat_consumption": "sensor.pc_kwh", "name": "PC Alvaro", "stat_rate": "sensor.split_power"},
+        {"stat_consumption": "sensor.plug_kwh", "name": "Split Alvaro", "stat_rate": "sensor.plug_power",
+         "included_in_stat": "sensor.floor_kwh"},
+    ]
+    result = await start(hass, entry, "air_conditioner", "AC Alvaro", device_id, area=area.id)
+    result = await step(hass, result, {CONF_SWITCH: "climate.split", CONF_NOMINAL_POWER_W: 1300})
+    assert result["step_id"] == "ac_meter"
+    assert suggested(result, "energy_meter") == "sensor.plug_power"
+    result = await step(hass, result, {"energy_meter": "sensor.plug_power"})
+    assert result["step_id"] == "circuit"
+    assert suggested(result, CONF_ENERGY_PARENT) == "sensor.floor_kwh"
+    assert "Split Alvaro" in result["description_placeholders"]["in_energy"]
+    result = await step(hass, result, {CONF_ENERGY_PARENT: "sensor.floor_kwh"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    saved = consumers(entry)["AC Alvaro"]
+    assert saved[CONF_POWER_SENSOR] == "sensor.plug_power"
+    assert saved[CONF_ENERGY_PARENT] == "sensor.floor_kwh"
+
+
+async def test_multisplit_outdoor_unit_is_set_up_once(hass, entry, devices):
     meter = "sensor.shelly_clamp"  # a meter on another device
     hass.states.async_set(meter, "40", {"device_class": "power", "unit_of_measurement": "W"})
-    for name in ("Split A", "Split B"):
-        device_id = add_ac_device(hass, name.lower().replace(" ", "_"))
-        result = await start(hass, entry, "air_conditioner", name, device_id)
-        result = await step(
-            hass, result,
-            {
-                CONF_SWITCH: f"climate.{name.lower().replace(' ', '_')}",
-                CONF_AC_SYSTEM: "multisplit",
-                CONF_POWER_SENSOR: meter,
-                CONF_NOMINAL_POWER_W: 1200,
-            },
-        )
-        assert result["type"] is FlowResultType.CREATE_ENTRY, result.get("errors")
+    device_a = add_ac_device(hass, "split_a")
+    result = await start(hass, entry, "air_conditioner", "Split A", device_a)
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "climate.split_a", CONF_AC_SYSTEM: "multisplit", CONF_NOMINAL_POWER_W: 1200},
+    )
+    assert result["step_id"] == "ac_meter"  # no outdoor unit yet
+    result = await step(hass, result, {"other_meter": meter})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+    device_b = add_ac_device(hass, "split_b")
+    result = await start(hass, entry, "air_conditioner", "Split B", device_b)
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "climate.split_b", CONF_AC_SYSTEM: "multisplit", CONF_NOMINAL_POWER_W: 1200},
+    )
+    assert result["step_id"] == "ac_machine"
+    assert options(result, "ac_machine") == [f"m:{meter}", "new"]
+    result = await step(hass, result, {"ac_machine": f"m:{meter}"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
     saved = consumers(entry)
     assert saved["Split A"][CONF_POWER_SENSOR] == saved["Split B"][CONF_POWER_SENSOR] == meter
     assert saved["Split B"][CONF_AC_SYSTEM] == "multisplit"
+
+
+async def test_a_meter_of_another_outdoor_unit_is_refused(hass, entry, devices):
+    for name, system in (("Split A", "single"), ("Split B", "single")):
+        key = name.lower().replace(" ", "_")
+        result = await start(hass, entry, "air_conditioner", name, add_ac_device(hass, key))
+        result = await step(
+            hass, result, {CONF_SWITCH: f"climate.{key}", CONF_AC_SYSTEM: system, CONF_NOMINAL_POWER_W: 1200}
+        )
+        result = await step(hass, result, {"other_meter": "sensor.split_a_power"})
+    assert result["errors"] == {"base": "meter_of_other_machine"}
 
 
 async def test_air_conditioner_is_never_measured(hass, entry, devices):

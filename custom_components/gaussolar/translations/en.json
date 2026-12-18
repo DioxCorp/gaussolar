@@ -122,32 +122,26 @@
           "data": {
             "switch": "What turns it on (relay)",
             "power_sensor": "Power meter",
-            "nominal_power_w": "Nominal power",
-            "energy_parent": "Included in (Energy)"
+            "nominal_power_w": "Nominal power"
           },
           "data_description": {
             "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
             "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
-            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command.",
-            "energy_parent": "Optional, and usually empty. Only if a bigger meter already measures this consumer together with others (for example, a floor meter) and that meter is in Energy → Individual devices: choose it here so it is not counted twice. Do not choose the consumer's own counter."
+            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command."
           }
         },
         "appliance_ac": {
-          "title": "Thermostat, type, consumption and meter",
-          "description": "Details of «{name}». The air conditioner's thermostat is proposed; you choose the meter.",
+          "title": "Thermostat, type and power",
+          "description": "Details of \"{name}\". The air conditioner's thermostat is proposed; the meter is chosen on the next screen.",
           "data": {
             "switch": "Air conditioner thermostat",
             "ac_system": "Type of air conditioner",
-            "nominal_power_w": "Maximum power",
-            "power_sensor": "Power meter",
-            "energy_parent": "Included in (Energy)"
+            "nominal_power_w": "Maximum power"
           },
           "data_description": {
             "switch": "The air conditioner's thermostat (climate entity). GausSolar sets it to Cool or Heat to switch it on and to Off to switch it off; setpoint, fan and presets are yours. Each thermostat can belong to one consumer only.",
-            "ac_system": "Single: one outdoor unit for this air conditioner. Multisplit: several indoor units on one outdoor unit (with the same meter, or no meter). Once every unit of a compressor is off, none starts again before the compressor rest (Settings).",
-            "nominal_power_w": "Maximum rated power of this unit, in W (at least 500 W); in a multisplit, the indoor unit's. Past the start-up an air conditioner usually draws half of it: that is what GausSolar reserves when switching it on.",
-            "power_sensor": "Optional: any power meter, even from another device (for example a Shelly clamp on the outdoor unit). The units of a multisplit choose the same one. After 5 minutes without any unit starting or stopping, GausSolar trusts what it measures instead of the reservation. The 1/10 rule does not apply to an air conditioner.",
-            "energy_parent": "Optional and almost always empty. Only if a bigger meter already measures this consumer with others and that meter is in Energy → Individual devices."
+            "ac_system": "Single: an outdoor unit for this air conditioner only. Multisplit: several indoor units on one outdoor unit; the outdoor unit (its meter and circuit) is set up with the first indoor unit and the others just pick it. Once every unit of an outdoor unit is off, none starts again before the compressor rest (Settings).",
+            "nominal_power_w": "Maximum rated power of this unit, in W (at least 500 W); in a multisplit, the indoor unit's. Past the start-up an air conditioner usually draws half of it: that is what GausSolar reserves when switching it on."
           }
         },
         "appliance_measured": {
@@ -156,14 +150,12 @@
           "data": {
             "switch": "What turns it on (relay)",
             "power_sensor": "Power meter",
-            "nominal_power_w": "Nominal power",
-            "energy_parent": "Included in (Energy)"
+            "nominal_power_w": "Nominal power"
           },
           "data_description": {
             "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
             "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
-            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command.",
-            "energy_parent": "Optional, and usually empty. Only if a bigger meter already measures this consumer together with others (for example, a floor meter) and that meter is in Energy → Individual devices: choose it here so it is not counted twice. Do not choose the consumer's own counter."
+            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command."
           }
         },
         "internal_probe": {
@@ -185,6 +177,38 @@
           "data_description": {
             "room_temp_sensor": "Shown on the room thermostat next to the setpoint (default 23 °C). It may be shared with other consumers. Internal probes are not listed."
           }
+        },
+        "ac_machine": {
+          "title": "Outdoor unit",
+          "description": "\"{name}\" is a multisplit indoor unit. Choose the outdoor unit it is connected to: its meter and the circuit it hangs from are already set and shared. Or create a new outdoor unit.",
+          "data": {
+            "ac_machine": "Outdoor unit"
+          },
+          "data_description": {
+            "ac_machine": "Each outdoor unit is shown with its meter and the indoor units it already has."
+          }
+        },
+        "ac_meter": {
+          "title": "Air conditioner meter",
+          "description": "The power meter of the outdoor unit of \"{name}\" (for example a clamp on its circuit). Choose it from the Energy dashboard list or, if it is not there, any power sensor. Optional: without a meter GausSolar estimates its consumption.",
+          "data": {
+            "energy_meter": "Energy dashboard meter",
+            "other_meter": "Other meter (not in Energy)"
+          },
+          "data_description": {
+            "energy_meter": "The Energy dashboard devices with a power sensor, by name. The one in the same room that looks like an air conditioner is proposed.",
+            "other_meter": "Any power sensor. Fill in only one of the two fields."
+          }
+        },
+        "circuit": {
+          "title": "Circuit it hangs from",
+          "description": "Is there a bigger meter that already measures \"{name}\" together with others (a floor, a line, its own circuit from the panel)? Choose it; otherwise leave it empty. That circuit is used for the current limit. {in_energy}",
+          "data": {
+            "energy_parent": "Hangs from"
+          },
+          "data_description": {
+            "energy_parent": "The Energy dashboard devices. What counts is where the cable comes from, not where the appliance is: an air conditioner with its own circuit from the panel does not hang from the floor its indoor unit is on."
+          }
         }
       },
       "error": {
@@ -198,11 +222,12 @@
         "probe_in_use": "That probe is no longer available. Choose another one.",
         "probe_is_internal": "That is an internal probe; it cannot be used as a room probe.",
         "invalid_temperature_unit": "The probe must measure in °C.",
-        "parent_is_own_counter": "That is the consumer's own counter. Leave this empty unless another meter (for example, a floor meter) includes it.",
         "no_consumption": "It drew no power when the relay was switched on: it may be hot already (its own thermostat has cut it) or the meter is not answering. Try again when it is cold. Nothing was changed.",
         "nominal_power_required": "Type the nominal power, or tick “Measure the power now” to find it out.",
         "measure_not_possible": "Could not measure: the appliance has no free relay and power meter. Type the nominal power by hand.",
-        "wrong_control": "Choose a relay (switch) for a resistive load or a storage heater, and the thermostat (climate) for an air conditioner."
+        "wrong_control": "Choose a relay (switch) for a resistive load or a storage heater, and the thermostat (climate) for an air conditioner.",
+        "meter_choose_one": "Choose a meter from the list or another sensor, not both.",
+        "meter_of_other_machine": "That meter already belongs to another air conditioner's outdoor unit. For another indoor unit of the same multisplit, choose Multisplit and that outdoor unit."
       },
       "progress": {
         "measuring": "Measuring the consumption of “{name}”: the relay is on for about 20 seconds…"
