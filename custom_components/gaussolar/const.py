@@ -6,6 +6,9 @@ DOMAIN = "gaussolar"
 CONF_PRODUCTION_SENSORS = "production_sensors"
 CONF_BATTERY_SENSOR = "battery_sensor"
 CONF_BASE_LOAD_W = "base_load_w"
+# Optional weather entity: with bad weather today and tomorrow the cycle
+# reset keeps the loads the user forced.
+CONF_WEATHER_ENTITY = "weather_entity"
 
 POWER_UNITS = ("W", "kW")
 BATTERY_UNIT = "%"

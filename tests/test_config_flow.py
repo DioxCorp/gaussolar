@@ -14,6 +14,7 @@ from custom_components.gaussolar.const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
     CONF_PRODUCTION_SENSORS,
+    CONF_WEATHER_ENTITY,
     DOMAIN,
 )
 
@@ -75,6 +76,16 @@ async def test_battery_is_optional(hass: HomeAssistant):
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert CONF_BATTERY_SENSOR not in result["data"]
+
+
+async def test_weather_entity_is_optional_and_stored(hass: HomeAssistant):
+    hass.states.async_set("weather.casa", "rainy")
+    result = await submit(
+        hass,
+        {CONF_PRODUCTION_SENSORS: ["sensor.pv1"], CONF_BASE_LOAD_W: 600, CONF_WEATHER_ENTITY: "weather.casa"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_WEATHER_ENTITY] == "weather.casa"
 
 
 @pytest.mark.parametrize(

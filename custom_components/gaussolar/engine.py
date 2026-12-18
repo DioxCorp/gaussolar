@@ -380,6 +380,11 @@ class Engine:
         self._compressor_power: dict[str, float] = {}
         self._compressors_running: set[str] = set()
         self._now: datetime | None = None
+        # Bad weather ahead (set by the glue): the cycle reset keeps Forced
+        # loads, and brings back to Forced the ones that finished on their
+        # own (full) during the cycle (``_refill``).
+        self._keep_forced = False
+        self._refill: set[str] = set()
 
     # -- read-only views ---------------------------------------------------
 
@@ -555,7 +560,7 @@ class Engine:
             if self._now is None or settled_at > self._now:
                 deadlines.append(settled_at)
         if self._next_reset is not None and (
-            self._discharged or set(self._modes) - set(self._forced_temper)
+            self._discharged or self._refill or set(self._modes) - set(self._forced_temper)
         ):
             deadlines.append(self._next_reset)
         return min(deadlines, default=None)
@@ -682,6 +687,7 @@ class Engine:
         starts again from WAITING with the normal rules.
         """
         old = self.mode(load_id)
+        self._refill.discard(load_id)  # the user's choice from now on
         if mode is old:
             return []
         was_on = load_id in self.relays_on
@@ -707,6 +713,7 @@ class Engine:
         """
         if load_id not in self._by_id:
             return
+        self._refill.discard(load_id)
         if load_id in self._on:
             self._turn_off(load_id)  # bookkeeping only
             self._reset_start_timer()
@@ -777,21 +784,49 @@ class Engine:
         if self._candidate_id == load_id:
             self._reset_start_timer()
 
+    @property
+    def keep_forced(self) -> bool:
+        return self._keep_forced
+
+    def set_keep_forced(self, keep: bool) -> None:
+        """Bad weather ahead: the next cycle reset keeps Forced loads."""
+        self._keep_forced = keep
+
+    @property
+    def refill_load_ids(self) -> frozenset[str]:
+        """Forced loads that finished on their own this cycle (to persist)."""
+        return frozenset(self._refill)
+
+    def restore_refill(self, load_ids: Iterable[str]) -> None:
+        self._refill = {i for i in load_ids if i in self._by_id}
+
     def reset_cycle(self) -> list[Command]:
         """Start a new cycle: DISCHARGED loads go back to WAITING, and every
         load in Forced or Off goes back to Automatic (Forced ones are
         switched off and wait like the rest). Forced + Templar is kept: it
         is meant to run for days (an empty house).
 
+        With bad weather ahead (:meth:`set_keep_forced`) Forced loads stay
+        Forced, and the ones that left Forced on their own this cycle (a
+        water heater that filled up) go back to Forced and ON.
+
         Runs by itself at ``cycle_reset_time`` and can be called by hand.
         Loads ON or NO_READING are left as they are.
         """
+        keep = self._keep_forced
+        refill = self._refill if keep else set()
+        self._refill = set()
         commands = []
         for load_id in list(self._modes):
             if load_id in self._forced_temper:
                 continue
+            if keep and self._modes[load_id] is Mode.FORCED:
+                continue
             commands.extend(self.set_mode(load_id, Mode.AUTO))
         self._discharged.clear()
+        for load in self._loads:
+            if load.load_id in refill and self.mode(load.load_id) is Mode.AUTO:
+                commands.extend(self.set_mode(load.load_id, Mode.FORCED))
         return commands
 
     # -- decisions -----------------------------------------------------------
@@ -1017,6 +1052,7 @@ class Engine:
             return None
         self._set_mode_quietly(load_id, Mode.AUTO)
         self._discharged.add(load_id)
+        self._refill.add(load_id)
         self._open_handover(now)
         return Command(load_id, Action.TURN_OFF)
 

@@ -56,6 +56,7 @@ from .const import (
     CONF_AREA,
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
+    CONF_WEATHER_ENTITY,
     CONF_CUTOFF_PCT,
     AC_MULTISPLIT,
     AC_RUNNING_SHARE,
@@ -83,6 +84,7 @@ from .const import (
     SUBENTRY_CONSUMER,
 )
 from .datalog import DataLog
+from .forecast import bad_weather_ahead
 from .settings import Settings, SettingsError, temper_range_id
 from .engine import (
     Action,
@@ -105,6 +107,8 @@ STORAGE_VERSION = 1
 # The arbiter re-sends a relay order at most this often per relay.
 ENFORCE_INTERVAL = timedelta(minutes=1)
 HEARTBEAT = timedelta(minutes=1)
+# How often the weather forecast is read.
+FORECAST_REFRESH = timedelta(minutes=30)
 # A reload this soon after the previous stop keeps the loads that were ON.
 RELOAD_WINDOW = timedelta(minutes=2)
 # A new installation starts Stopped: it touches no relay until told to.
@@ -229,6 +233,9 @@ class GausSolarManager:
         data = entry.data
         self.production_sensors: list[str] = list(data[CONF_PRODUCTION_SENSORS])
         self.battery_sensor: str | None = data.get(CONF_BATTERY_SENSOR)
+        self.weather_entity: str | None = data.get(CONF_WEATHER_ENTITY)
+        # Today and tomorrow bad for solar (None: unknown or no forecast).
+        self.bad_weather: bool | None = None
         # Priority: order in which consumers were added, until it is changed
         # in the panel (restored in _restore; new consumers go last).
         self.consumers: list[Consumer] = [
@@ -277,7 +284,7 @@ class GausSolarManager:
 
     def _new_engine(self) -> Engine:
         """A fresh engine: every load waiting, in Auto, in priority order."""
-        return Engine(
+        engine = Engine(
             self.settings.global_config(self.battery_sensor is not None),
             [
                 LoadConfig(
@@ -296,6 +303,8 @@ class GausSolarManager:
                 for n, c in enumerate(self.consumers)
             ],
         )
+        engine.set_keep_forced(bool(self.bad_weather))
+        return engine
 
     def temper_range_of(self, consumer: Consumer) -> str | None:
         """Templar range of a consumer, or None for Charge."""
@@ -321,6 +330,7 @@ class GausSolarManager:
     # -- life cycle -----------------------------------------------------------
 
     async def async_start(self) -> None:
+        await self._refresh_forecast()
         await self._restore()
         if self.automatic:
             self._keep_running()
@@ -406,7 +416,42 @@ class GausSolarManager:
         self._unsubs.append(
             async_track_time_interval(self.hass, self._on_heartbeat, HEARTBEAT)
         )
+        if self.weather_entity:
+            self._unsubs.append(
+                async_track_time_interval(
+                    self.hass, self._on_forecast_timer, FORECAST_REFRESH
+                )
+            )
         self._evaluate()
+
+    async def _on_forecast_timer(self, now: datetime) -> None:
+        await self._refresh_forecast()
+
+    async def _refresh_forecast(self) -> None:
+        """Read today's and tomorrow's forecast; with bad weather the next
+        cycle reset keeps Forced loads. Any failure: unknown (normal reset)."""
+        if not self.weather_entity:
+            return
+        verdict: bool | None = None
+        try:
+            response = await self.hass.services.async_call(
+                "weather",
+                "get_forecasts",
+                {ATTR_ENTITY_ID: self.weather_entity, "type": "daily"},
+                blocking=True,
+                return_response=True,
+            )
+            forecast = (response or {}).get(self.weather_entity, {}).get("forecast")
+            verdict = bad_weather_ahead(
+                forecast, dt_util.now().date(), dt_util.as_local
+            )
+        except Exception:  # noqa: BLE001 - no forecast means the normal reset
+            _LOGGER.debug("Could not read the forecast of %s", self.weather_entity, exc_info=True)
+        if verdict != self.bad_weather:
+            _LOGGER.info("Bad weather today and tomorrow: %s", verdict)
+        self.bad_weather = verdict
+        self.engine.set_keep_forced(bool(verdict))
+        self._notify()
 
     async def async_stop(self) -> None:
         for unsub in self._unsubs:
@@ -456,16 +501,25 @@ class GausSolarManager:
             except ValueError:
                 continue
         until = dt_util.parse_datetime(saved.get("discharged_until") or "")
+        refill = [i for i in saved.get("refill", []) if i in ids]
         if until is None or dt_util.now() >= until:
             # The cycle reset has passed since they were saved: only Forced
-            # + Templar is kept (it is not reset at the cycle reset).
+            # + Templar is kept (it is not reset at the cycle reset), or
+            # with bad weather every Forced load, and the ones that filled
+            # up go back to Forced.
+            keep = bool(self.bad_weather)
             modes = {
                 load_id: mode
                 for load_id, mode in modes.items()
-                if mode is Mode.FORCED and load_id in self.purposes
+                if mode is Mode.FORCED and (keep or load_id in self.purposes)
             }
+            if keep:
+                for load_id in refill:
+                    modes.setdefault(load_id, Mode.FORCED)
+            refill = []
         else:
             self.engine.restore_discharged(saved.get("discharged", []))
+        self.engine.restore_refill(refill)
         phases = {}
         for load_id, value in saved.get("forced_phases", {}).items():
             try:
@@ -505,6 +559,7 @@ class GausSolarManager:
                 "purposes": dict(sorted(self.purposes.items())),
                 "ac_modes": dict(sorted(self.ac_modes.items())),
                 "season": self.season,
+                "refill": sorted(self.engine.refill_load_ids),
                 "order": list(self.engine.priority_order),
                 "automatic": self.automatic,
                 # For a reload of the configuration (see _keep_running).
