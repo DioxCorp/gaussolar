@@ -37,7 +37,7 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 1. HACS → ⋮ → **Custom repositories** → add `https://github.com/DioxCorp/gaussolar` as type **Integration**.
 2. Search for **GausSolar** in HACS and download it.
 3. Restart Home Assistant.
-4. Settings → Devices & services → **Add integration** → GausSolar. Choose the production sensors, the battery sensor (optional) and the base consumption.
+4. Settings → Devices & services → **Add integration** → GausSolar. Choose the production sensors, the battery sensor (optional), the grid meter (optional), the weather entity (optional) and the base consumption.
 5. On the GausSolar integration, **Add consumer** for each load: type, name, room, device, relay, meter, nominal power and, for storage heaters, the internal and room probes.
 
 ## Using it
@@ -50,7 +50,8 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 - **Heat / Cool mode** for the whole installation, next to the Stop button in the panel (also a "Season" select entity): Heat runs storage heaters and air conditioners in Heat; Cool sends every air conditioner to Cool and every storage heater to Off, leaving resistive loads (water heater, pool) alone.
 - A consumer added while it is on stays on, in Forced.
 - **Bad weather keeps forced loads**: with an optional weather entity, if today and tomorrow are forecast cloudy, rainy, snowy or foggy, the cycle reset keeps the consumers you forced (and forces again the ones that filled up), so you do not have to force them every day without sun.
-- **Settings** tab in the panel: start wait, handover wait, cut delay, dip tolerance, base load, start margin, battery tiers and the temperatures of the three Templar ranges, each with its default.
+- **Contracted power**: with an optional grid meter (the utility meter, positive when drawing from the grid) and the contracted power in the Settings tab, GausSolar never starts a consumer that would take the grid above the contracted power minus a safety margin (300 W by default), and if the grid goes over it, it switches consumers off one by one every few seconds: automatic first, then forced, air conditioners last.
+- **Settings** tab in the panel: start wait, handover wait, cut delay, dip tolerance, base load, start margin, compressor rest, contracted power, battery tiers and the temperatures of the three Templar ranges, each with its default.
 - **Purpose** per storage heater with an internal probe, in the panel: Charge (until its own thermostat cuts) or Templar 30–60 / 60–90 / 90–120 °C. In Forced, Templar works as a thermostat on the internal probe, with or without sun.
 - **Energy dashboard**: each consumer is added to Energy → Individual devices, using its meter's kWh counter (enabled if the meter ships it disabled) or an estimate.
 - **Data log**: one CSV per day in `<config>/gaussolar_log/` (7 days), downloadable from the panel.

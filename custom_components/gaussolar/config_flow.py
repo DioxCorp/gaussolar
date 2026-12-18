@@ -38,6 +38,7 @@ from .const import (
     CONF_BASE_LOAD_W,
     CONF_BATTERY_SENSOR,
     CONF_WEATHER_ENTITY,
+    CONF_GRID_SENSOR,
     CONF_CUTOFF_PCT,
     CONF_ENERGY_PARENT,
     CONF_MEASURE,
@@ -94,6 +95,11 @@ SCHEMA = vol.Schema(
                 mode=selector.NumberSelectorMode.BOX,
             )
         ),
+        vol.Optional(CONF_GRID_SENSOR): selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor", device_class=SensorDeviceClass.POWER
+            )
+        ),
         vol.Optional(CONF_WEATHER_ENTITY): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="weather")
         ),
@@ -133,6 +139,16 @@ def _validate(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]
                 errors[CONF_PRODUCTION_SENSORS] = "invalid_power_unit"
                 break
 
+    grid = user_input.get(CONF_GRID_SENSOR)
+    if grid:
+        unit = _unit_of(hass, grid)
+        if unit is None:
+            errors[CONF_GRID_SENSOR] = "entity_not_found"
+        elif unit not in POWER_UNITS:
+            errors[CONF_GRID_SENSOR] = "invalid_power_unit"
+        elif grid in sensors:
+            errors[CONF_GRID_SENSOR] = "grid_is_production"
+
     battery = user_input.get(CONF_BATTERY_SENSOR)
     if battery:
         unit = _unit_of(hass, battery)
@@ -150,6 +166,8 @@ def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
     }
     if user_input.get(CONF_BATTERY_SENSOR):
         data[CONF_BATTERY_SENSOR] = user_input[CONF_BATTERY_SENSOR]
+    if user_input.get(CONF_GRID_SENSOR):
+        data[CONF_GRID_SENSOR] = user_input[CONF_GRID_SENSOR]
     if user_input.get(CONF_WEATHER_ENTITY):
         data[CONF_WEATHER_ENTITY] = user_input[CONF_WEATHER_ENTITY]
     return data

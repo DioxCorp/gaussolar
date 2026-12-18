@@ -43,6 +43,8 @@ const TEXT = {
     committed: "Comprometida",
     battery: "Batería",
     atOnce: "Cargas a la vez",
+    grid: "Red",
+    overLimit: "al límite",
     noLimit: "Sin límite",
     noBattery: "Sin batería",
     low: "baja",
@@ -74,6 +76,9 @@ const TEXT = {
     settingsIntro: "Valores de toda la instalación. Al guardar, GausSolar se recarga con ellos; los consumidores encendidos siguen encendidos.",
     times: "Tiempos",
     startup: "Arranque",
+    contract: "Potencia contratada",
+    contractText: "Con el medidor de red configurado, GausSolar no enciende ningún consumidor que haga pasar la red de la potencia contratada menos el margen, y si se pasa apaga uno cada pocos segundos (primero los automáticos, luego los forzados, los aires al final). 0 = sin límite.",
+    noGridText: "No hay medidor de red configurado (Ajustes de la integración): este límite no se aplica.",
     batteryTiers: "Batería",
     ranges: "Rangos de Templar",
     rangesText: "Las tres opciones del desplegable «Finalidad». Cambiarlas afecta a todos los acumuladores que las usan.",
@@ -98,6 +103,9 @@ const TEXT = {
       stop_delay_min: ["Corte por falta de producción", "min", "Minutos seguidos sin producción suficiente antes de apagar el último que entró."],
       start_dip_tolerance_min: ["Tolerancia a bajadas", "min", "Una bajada de producción de esta duración o menos no reinicia la espera."],
       compressor_rest_min: ["Pausa del compresor", "min", "Aires acondicionados: cuando se apagan todas las unidades de un compresor, ninguna vuelve a encenderse hasta pasado este tiempo."],
+      contracted_power_w: ["Potencia contratada", "W", "La de tu contrato de luz (la del periodo más bajo si tienes dos)."],
+      contract_safety_w: ["Margen de seguridad", "W", "GausSolar se queda siempre este margen por debajo de la potencia contratada."],
+      overload_cut_s: ["Tiempo de corte", "s", "Cuánto tiempo seguido por encima del límite antes de apagar un consumidor."],
       base_load_w: ["Consumo base", "W", "Lo que gasta la casa sin contar los consumidores de GausSolar."],
       start_margin: ["Margen de arranque", "×", "Para encender, el excedente debe cubrir la potencia del consumidor multiplicada por este número, además de lo ya encendido."],
     },
@@ -151,6 +159,8 @@ const TEXT = {
     committed: "Committed",
     battery: "Battery",
     atOnce: "Loads at once",
+    grid: "Grid",
+    overLimit: "at the limit",
     noLimit: "No limit",
     noBattery: "No battery",
     low: "low",
@@ -182,6 +192,9 @@ const TEXT = {
     settingsIntro: "Values for the whole installation. On save, GausSolar reloads with them; consumers that are on stay on.",
     times: "Times",
     startup: "Start",
+    contract: "Contracted power",
+    contractText: "With the grid meter set up, GausSolar starts no consumer that would take the grid above the contracted power minus the margin, and if it goes over it switches one off every few seconds (automatic first, then forced, air conditioners last). 0 = no limit.",
+    noGridText: "No grid meter is set up (integration settings): this limit does not apply.",
     batteryTiers: "Battery",
     ranges: "Templar ranges",
     rangesText: "The three choices of the Purpose list. Changing them affects every storage heater that uses them.",
@@ -206,6 +219,9 @@ const TEXT = {
       stop_delay_min: ["Cut for low production", "min", "Minutes in a row without enough production before the last one started is switched off."],
       start_dip_tolerance_min: ["Dip tolerance", "min", "A production dip this long or shorter does not restart the wait."],
       compressor_rest_min: ["Compressor rest", "min", "Air conditioners: once every unit of a compressor is off, none starts again before this time."],
+      contracted_power_w: ["Contracted power", "W", "The one in your electricity contract (the lowest period's if you have two)."],
+      contract_safety_w: ["Safety margin", "W", "GausSolar always stays this far below the contracted power."],
+      overload_cut_s: ["Cut time", "s", "How long above the limit, without a break, before a consumer is switched off."],
       base_load_w: ["Base load", "W", "What the house uses, not counting GausSolar's consumers."],
       start_margin: ["Start margin", "×", "To start, the surplus must cover the consumer's power multiplied by this number, on top of what is already on."],
     },
@@ -267,7 +283,7 @@ button { font-family: inherit; }
 .pill.manage { display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; }
 .pill.manage span { display: flex; }
 .pill:disabled { opacity: 0.45; cursor: default; }
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .card { background: var(--gs-card); border: 1px solid var(--gs-border); border-radius: var(--gs-radius); }
 .stat { padding: 14px 16px; }
@@ -616,7 +632,8 @@ class GausSolarPanel extends HTMLElement {
         stat("production", t.production),
         stat("committed", t.committed),
         stat("battery", t.battery),
-        stat("atOnce", t.atOnce)
+        stat("atOnce", t.atOnce),
+        data.has_grid ? stat("grid", t.grid) : null
       )
     );
 
@@ -776,6 +793,13 @@ class GausSolarPanel extends HTMLElement {
       )
     );
     box.append(section(t.startup, null, el("div", { class: "fields" }, field("base_load_w", 50), field("start_margin", 0.05))));
+    box.append(
+      section(
+        t.contract,
+        s.has_grid ? t.contractText : t.noGridText,
+        el("div", { class: "fields" }, field("contracted_power_w", 50), field("contract_safety_w", 50), field("overload_cut_s", 1))
+      )
+    );
 
     const tier = (pctKey, loadsKey, def) =>
       el(
@@ -1227,6 +1251,10 @@ class GausSolarPanel extends HTMLElement {
       committed: watts(data.committed_power_w),
       battery,
       atOnce: data.battery_max_loads == null ? t.noLimit : String(data.battery_max_loads),
+      grid:
+        (data.grid_w == null ? "—" : watts(data.grid_w)) +
+        (data.contracted_power_w ? " / " + watts(data.contracted_power_w) : "") +
+        (data.over_contract ? " · " + t.overLimit : ""),
     };
   }
 

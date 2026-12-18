@@ -145,6 +145,10 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
         "battery_pct": manager.temperature(manager.battery_sensor),
         "battery_low": engine.battery_low,
         "battery_max_loads": manager.battery_max_loads,
+        "has_grid": manager.grid_sensor is not None,
+        "grid_w": manager.grid_w(),
+        "contracted_power_w": engine.config.contracted_power_w,
+        "over_contract": engine.over_contract,
         "consumers": consumers,
         "temper_ranges": [
             {"id": range_id, "low": low, "high": high}
@@ -380,6 +384,7 @@ def ws_settings_get(
             "values": manager.settings.as_dict(),
             "defaults": Settings(base_load_w=manager.settings.base_load_w).as_dict(),
             "has_battery": manager.battery_sensor is not None,
+            "has_grid": manager.grid_sensor is not None,
             "temper_range_ids": list(TEMPER_RANGE_IDS),
         },
     )

@@ -42,6 +42,11 @@ class Settings:
     start_dip_tolerance_min: float = 1.0
     start_margin: float = 1.25
     compressor_rest_min: float = 5.0
+    # Contracted power (0 = no limit; needs a grid meter), the margin kept
+    # below it to start a load, and how long above it before a cut.
+    contracted_power_w: float = 0.0
+    contract_safety_w: float = 300.0
+    overload_cut_s: float = 10.0
     battery_low_pct: float = 40.0
     battery_low_max_loads: int = 1
     battery_mid_pct: float = 75.0
@@ -66,6 +71,13 @@ class Settings:
             )
         _number("start_margin", self.start_margin, 1, 3)
         _number("compressor_rest_min", self.compressor_rest_min, 0, 30)
+        _number("contracted_power_w", self.contracted_power_w, 0, 100_000)
+        _number("contract_safety_w", self.contract_safety_w, 0, 5_000)
+        _number("overload_cut_s", self.overload_cut_s, 2, 120)
+        if 0 < self.contracted_power_w <= self.contract_safety_w:
+            raise SettingsError(
+                "contract_safety_w", "must be below the contracted power"
+            )
         _number("battery_low_pct", self.battery_low_pct, 1, 100)
         _number("battery_mid_pct", self.battery_mid_pct, 1, 100)
         if self.battery_mid_pct <= self.battery_low_pct:
@@ -129,7 +141,9 @@ class Settings:
     def temper_ranges(self) -> dict[str, tuple[float, float]]:
         return {i: getattr(self, f"temper_{i}") for i in TEMPER_RANGE_IDS}
 
-    def global_config(self, has_battery_sensor: bool) -> GlobalConfig:
+    def global_config(
+        self, has_battery_sensor: bool, has_grid_meter: bool = False
+    ) -> GlobalConfig:
         return GlobalConfig(
             base_load_w=self.base_load_w,
             start_margin=self.start_margin,
@@ -143,6 +157,13 @@ class Settings:
                 (self.battery_mid_pct, self.battery_mid_max_loads),
             ),
             has_battery_sensor=has_battery_sensor,
+            contracted_power_w=(
+                self.contracted_power_w
+                if has_grid_meter and self.contracted_power_w > 0
+                else None
+            ),
+            contract_safety_w=self.contract_safety_w,
+            overload_delay=timedelta(seconds=self.overload_cut_s),
         )
 
 
