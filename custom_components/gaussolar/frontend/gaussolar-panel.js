@@ -299,7 +299,7 @@ li:hover { background: var(--secondary-background-color, #242424); }
 li { isolation: isolate; }
 /* Start countdown: a watermark behind the row, in the text colour, so it
    lightens a dark card and darkens a light one. */
-.countdown { position: absolute; z-index: -1; top: 50%; right: 410px; transform: translateY(-50%); font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--primary-text-color, #e1e1e1); opacity: 0.13; pointer-events: none; user-select: none; }
+.countdown { position: absolute; z-index: -1; top: 50%; right: 470px; transform: translateY(-50%); font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--primary-text-color, #e1e1e1); opacity: 0.13; pointer-events: none; user-select: none; }
 li.dragging { opacity: 0.4; }
 li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .handle { cursor: grab; color: var(--gs-muted); display: flex; padding: 10px 4px; touch-action: none; border: none; background: transparent; border-radius: 8px; }
