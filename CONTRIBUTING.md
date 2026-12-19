@@ -52,7 +52,21 @@ real devices.
 
 ## Releases
 
+There are two release lines (decided 2026-12-19):
+
+- **Stable** (`vX.Y.Z`, e.g. `v0.5.0`, `v0.5.1`): a normal GitHub release.
+  The Marketplace offers it to every user.
+- **Beta** (`vX.Y.ZbN`, e.g. `v0.6.0b1`): a GitHub **pre-release**. The
+  Marketplace only offers it to users who turned on beta versions for
+  GausSolar. Betas are the day-to-day development of the next version.
+
+`main` is where the next version is developed; stable versions are tagged
+from `main` when a beta has proven itself. An urgent fix for the current
+stable version while `main` holds unreleased features goes on a branch
+`release/X.Y` made from the stable tag, released as `vX.Y.Z+1`, and merged
+back into `main`.
+
 A release is its own PR that only bumps `version` in
 `custom_components/gaussolar/manifest.json` and the status line of
-`README.md`. After it is merged, a GitHub release `vX.Y.Z` is created from
-`main`, and HACS / the Marketplace offers the update.
+`README.md`. After it is merged, the GitHub release is created from `main`
+(or from `release/X.Y`), marked as pre-release for a beta.
