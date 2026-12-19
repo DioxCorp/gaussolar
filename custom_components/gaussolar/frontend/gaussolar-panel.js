@@ -296,6 +296,10 @@ button { font-family: inherit; }
 ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 li { position: relative; padding: 10px 12px 10px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; transition: background 0.15s; }
 li:hover { background: var(--secondary-background-color, #242424); }
+li { isolation: isolate; }
+/* Start countdown: a watermark behind the row, in the text colour, so it
+   lightens a dark card and darkens a light one. */
+.countdown { position: absolute; z-index: -1; top: 50%; right: 410px; transform: translateY(-50%); font-size: 34px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--primary-text-color, #e1e1e1); opacity: 0.13; pointer-events: none; user-select: none; }
 li.dragging { opacity: 0.4; }
 li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .handle { cursor: grab; color: var(--gs-muted); display: flex; padding: 10px 4px; touch-action: none; border: none; background: transparent; border-radius: 8px; }
@@ -330,6 +334,7 @@ li .chip { width: 104px; justify-content: center; padding: 0 8px; flex: none; } 
   select.purpose { order: 3; flex: 1 1 120px; min-width: 0; width: auto; padding: 0 2px 0 6px; }
   .who .detail { white-space: normal; }
   .icon { width: 40px; height: 40px; }
+  .countdown { top: 6px; right: 12px; transform: none; font-size: 28px; }
 }
 .icon { width: 44px; height: 44px; border: none; background: transparent; border-radius: 50%; color: var(--primary-text-color, #e1e1e1); cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .icon:hover:not(:disabled) { background: rgba(127, 127, 127, 0.16); }
@@ -490,6 +495,10 @@ class GausSolarPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._countdownTimer) {
+      clearInterval(this._countdownTimer);
+      this._countdownTimer = null;
+    }
     if (this._historyTimer) {
       clearInterval(this._historyTimer);
       this._historyTimer = null;
@@ -506,6 +515,7 @@ class GausSolarPanel extends HTMLElement {
       (data) => {
         const first = !this._data;
         this._data = data;
+        this._setCountdown(data);
         this._notLoaded = false;
         // Never redraw in the middle of a drag or while a select is open:
         // it would cancel it. In Ajustes only the first snapshot draws.
@@ -1275,6 +1285,7 @@ class GausSolarPanel extends HTMLElement {
   }
 
   _patch() {
+    this._tickCountdown();
     // Same shape as drawn: write the new readings in place.
     const t = this._t;
     const root = this.shadowRoot;
@@ -1294,10 +1305,42 @@ class GausSolarPanel extends HTMLElement {
     }
   }
 
+  // Seconds left of the start wait, counted here between snapshots.
+  _setCountdown(data) {
+    const s = data && data.starting;
+    this._countdown = s ? { id: s.id, at: Date.now() + s.in_s * 1000 } : null;
+    if (this._countdown && !this._countdownTimer) {
+      this._countdownTimer = setInterval(() => this._tickCountdown(), 1000);
+    }
+  }
+
+  _countdownText(id) {
+    const c = this._countdown;
+    if (!c || c.id !== id) return "";
+    const left = Math.ceil((c.at - Date.now()) / 1000);
+    if (left <= 0) return "";
+    return Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+  }
+
+  _tickCountdown() {
+    const root = this.shadowRoot;
+    if (root) {
+      for (const node of root.querySelectorAll("[data-countdown]")) {
+        const text = this._countdownText(node.dataset.countdown);
+        if (node.textContent !== text) node.textContent = text;
+      }
+    }
+    if (!this._countdown || this._countdown.at <= Date.now()) {
+      clearInterval(this._countdownTimer);
+      this._countdownTimer = null;
+    }
+  }
+
   _detail(c, t) {
     // Only what the name, the chip and the select do not already say: the
-    // temperatures of a storage heater, the type of anything else.
-    const parts = c.kind === "storage_heater" ? [] : [t[c.kind] || c.kind];
+    // temperatures of a storage heater or an air conditioner, the type of
+    // anything else.
+    const parts = c.kind === "storage_heater" || c.kind === "air_conditioner" ? [] : [t[c.kind] || c.kind];
     const room = degrees(c.room_temp_c);
     const internal = degrees(c.internal_temp_c);
     if (room) parts.push(room + " " + t.room);
@@ -1325,6 +1368,7 @@ class GausSolarPanel extends HTMLElement {
       "li",
       { class: "card", "data-id": c.id },
       handle,
+      el("div", { class: "countdown", "aria-hidden": "true", "data-countdown": c.id }, this._countdownText(c.id)),
       el("div", { class: "pos" }, String(index + 1)),
       el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail", title: detail, "data-detail": c.id }, detail)),
       el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : c.kind === "air_conditioner" ? this._acModeSelect(c, t) : null, this._stateButton(c, t, () => row), el("div", { class: "power", "data-power": c.id }, watts(c.power_w)))

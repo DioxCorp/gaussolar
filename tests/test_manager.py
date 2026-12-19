@@ -241,3 +241,21 @@ async def test_battery_low_sensor(hass, relays):
     await hass.async_block_till_done()
     assert state(hass, "binary_sensor.gaussolar_low_battery") == "on"
 
+
+
+async def test_panel_shows_the_start_countdown(hass, freezer, relays):
+    from custom_components.gaussolar.panel import snapshot
+
+    entry = await setup(hass)
+    manager = entry.runtime_data
+    assert snapshot(hass, manager)["starting"] is None
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 2)
+    starting = snapshot(hass, manager)["starting"]
+    assert starting["id"] == manager.consumers[0].id
+    wait = manager.engine.config.start_delay.total_seconds()
+    assert wait - 2 * 60 - 5 <= starting["in_s"] <= wait - 2 * 60 + 5
+    await advance(hass, freezer, wait / 60)
+    assert state(hass, "switch.rad1") == "on"
+    starting = snapshot(hass, manager)["starting"]
+    assert starting is None or starting["id"] != manager.consumers[0].id

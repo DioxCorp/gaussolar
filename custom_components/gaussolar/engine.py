@@ -661,6 +661,13 @@ class Engine:
         return min(deadlines, default=None)
 
     @property
+    def start_countdown(self) -> tuple[str, datetime] | None:
+        """The load waiting for its start count and when it ends, if any."""
+        if self._candidate_id is None or self._condition_since is None:
+            return None
+        return self._candidate_id, self._condition_since + self._start_wait()
+
+    @property
     def config(self) -> GlobalConfig:
         return self._config
 
