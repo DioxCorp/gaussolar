@@ -18,7 +18,7 @@
           "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
           "grid_sensor": "Power drawn from the grid (the main meter), in W or kW. If your meter gives a single power, positive when drawing and negative when sending, put it here and leave the next field empty. Needed for the contracted power: GausSolar starts nothing that does not fit and cuts within seconds when it is exceeded.",
           "grid_export_sensor": "If your meter gives drawn and sent power apart (for example two positive sensors of an SMA Home Manager), put the sent power here: GausSolar subtracts it.",
-          "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset and the next one are forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset (and the ones that filled up go back to Forced), so you do not have to force them every day without sun."
+          "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset is forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset, so you do not have to force them every day without sun."
         }
       },
       "reconfigure": {
@@ -41,7 +41,7 @@
           "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
           "grid_sensor": "Power drawn from the grid (the main meter), in W or kW. If your meter gives a single power, positive when drawing and negative when sending, put it here and leave the next field empty. Needed for the contracted power: GausSolar starts nothing that does not fit and cuts within seconds when it is exceeded.",
           "grid_export_sensor": "If your meter gives drawn and sent power apart (for example two positive sensors of an SMA Home Manager), put the sent power here: GausSolar subtracts it.",
-          "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset and the next one are forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset (and the ones that filled up go back to Forced), so you do not have to force them every day without sun.",
+          "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset is forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset, so you do not have to force them every day without sun.",
           "cheap_grid_entity": "A binary sensor from a price-based control source. On: GausSolar may run storage heaters in Charge and resistive loads in Automatic on the grid, in priority order and within the contracted power (needs the grid meter). When it goes off, whatever the sun does not cover is switched off. Unavailable = off.",
           "stop_loads_entity": "A binary sensor from a price-based control source. On (price peak): GausSolar switches everything off except the air conditioners, forced loads too, and starts nothing; afterwards, forced loads come back on. Unavailable = off.",
           "cycle_reset_entity": "A date and time sensor. GausSolar runs the cycle reset at that time instead of 06:00. Without a valid value, back to 06:00."

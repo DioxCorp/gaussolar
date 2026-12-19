@@ -1,4 +1,4 @@
-"""Weather forecast: are today and tomorrow bad for solar? Pure Python.
+"""Weather forecast: is the day of the cycle reset bad for solar? Pure Python.
 
 Home Assistant's daily forecast (weather.get_forecasts, type daily) gives a
 condition per day. With bad weather ahead the cycle reset keeps the loads
@@ -9,7 +9,7 @@ radiator does not have to be forced again by hand every morning in winter.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Any
 
 # Little or no sun: cloudy, rain, snow, fog, storms. Sunny or partly cloudy
@@ -46,8 +46,9 @@ def bad_weather_ahead(
     today: date,
     tz_convert=lambda moment: moment,
 ) -> bool | None:
-    """True if both today and tomorrow have a bad condition; False if one
-    of them does not; None if the forecast does not cover both days.
+    """True if ``today`` (the day the cycle reset starts) has a bad
+    condition; False if it does not; None if the forecast does not cover it.
+    Only that day counts (decided 2026-12-19; before, the next one too).
 
     ``tz_convert`` turns each forecast time into local time (the glue
     passes Home Assistant's), so a day is the local calendar day.
@@ -58,7 +59,6 @@ def bad_weather_ahead(
         condition = entry.get("condition")
         if day is not None and isinstance(condition, str) and day not in by_day:
             by_day[day] = condition
-    days = (today, today + timedelta(days=1))
-    if any(day not in by_day for day in days):
+    if today not in by_day:
         return None
-    return all(by_day[day] in BAD_CONDITIONS for day in days)
+    return by_day[today] in BAD_CONDITIONS
