@@ -1,6 +1,12 @@
 {
   "domain": "gaussolar",
   "name": "GausSolar",
+  "after_dependencies": [
+    "energy",
+    "frontend",
+    "panel_custom",
+    "recorder"
+  ],
   "codeowners": [
     "@DioxCorp"
   ],
@@ -12,14 +18,8 @@
   "documentation": "https://github.com/DioxCorp/gaussolar",
   "integration_type": "service",
   "iot_class": "calculated",
-  "single_config_entry": true,
   "issue_tracker": "https://github.com/DioxCorp/gaussolar/issues",
   "requirements": [],
-  "version": "0.4.0b6",
-  "after_dependencies": [
-    "energy",
-    "frontend",
-    "panel_custom",
-    "recorder"
-  ]
+  "single_config_entry": true,
+  "version": "0.4.0b6"
 }
