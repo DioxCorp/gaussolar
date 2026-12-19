@@ -40,6 +40,7 @@ from homeassistant.const import (
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    EVENT_HOMEASSISTANT_STOP,
 )
 from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -49,6 +50,7 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -123,8 +125,10 @@ ENFORCE_INTERVAL = timedelta(minutes=1)
 HEARTBEAT = timedelta(minutes=1)
 # How often the weather forecast is read.
 FORECAST_REFRESH = timedelta(minutes=30)
-# A reload this soon after the previous stop keeps the loads that were ON.
-RELOAD_WINDOW = timedelta(minutes=2)
+# A reload, or a restart of Home Assistant, this soon after the previous
+# stop keeps the loads that were ON and the start count (decided 2026-12-19;
+# before, a restart always started again from WAITING).
+RELOAD_WINDOW = timedelta(minutes=15)
 # A new installation starts Stopped: it touches no relay until told to.
 DEFAULT_AUTOMATIC = False
 # A relay change this soon after GausSolar's own order is that order.
@@ -323,6 +327,8 @@ class GausSolarManager:
         # Loads ON when GausSolar was last stopped: (id, since, config).
         self._saved_running: list[dict[str, str]] = []
         self._saved_at: datetime | None = None
+        # The start count when GausSolar was last stopped.
+        self._saved_starting: dict[str, Any] | None = None
         self._saved_modes: dict[str, Mode] = {}
         self._saved_phases: dict[str, ForcedTemperPhase] = {}
         # Thermostat setpoint (informative) per storage heater, set by the user.
@@ -391,6 +397,16 @@ class GausSolarManager:
             await self._take_energy_sources()
         await self._refresh_forecast()
         await self._restore()
+        # Saved also when Home Assistant stops, so a restart goes on where
+        # it was (see _keep_running).
+        self._unsubs.append(
+            self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_ha_stop)
+        )
+        # During a restart the relays may not be loaded yet: take over once
+        # Home Assistant has started (right away on a reload).
+        self._unsubs.append(async_at_started(self.hass, self._take_over))
+
+    async def _take_over(self, _hass: HomeAssistant | None = None) -> None:
         if self.automatic:
             self._keep_running()
             self._adopt_new()
@@ -398,6 +414,10 @@ class GausSolarManager:
         else:
             _LOGGER.info("Start: GausSolar is stopped; relays are left as they are")
         await self._start_watching()
+
+    @callback
+    def _on_ha_stop(self, _event: Event) -> None:
+        self.hass.async_create_task(self._save())
 
     async def _take_energy_sources(self) -> None:
         """Use the sensors the Energy dashboard uses; reload GausSolar when
@@ -480,15 +500,18 @@ class GausSolarManager:
         return readings
 
     def _keep_running(self) -> None:
-        """A reload of the configuration (adding or editing a consumer, HA
-        running all along) keeps the loads GausSolar had ON, as they were.
+        """A reload of the configuration (adding or editing a consumer) or a
+        short restart of Home Assistant keeps the loads GausSolar had ON, as
+        they were, and the start count where it was.
 
-        Not after a restart of Home Assistant, nor for a consumer whose
-        relay, meter, power or type changed: those start again from WAITING.
+        Not after a longer stop (the sun may be another), nor for a consumer
+        whose relay, meter, power or type changed, nor if its relay is not
+        ON any more: those start again from WAITING.
         """
-        if self.hass.state is not CoreState.running or self._saved_at is None:
+        if self._saved_at is None:
             return
-        if dt_util.utcnow() - self._saved_at > RELOAD_WINDOW:
+        stopped_for = dt_util.utcnow() - self._saved_at
+        if stopped_for > RELOAD_WINDOW:
             return
         by_id = {c.id: c for c in self.consumers}
         running: list[tuple[str, datetime]] = []
@@ -505,7 +528,19 @@ class GausSolarManager:
             running.append((consumer.id, since))
         self.engine.restore_running(running)
         for load_id, _ in self.engine.running_since:
-            _LOGGER.info("Reload: %s stays on", self._consumer(load_id).name)
+            _LOGGER.info("Start: %s stays on", self._consumer(load_id).name)
+        starting = self._saved_starting or {}
+        load_id = starting.get("id")
+        elapsed = starting.get("elapsed_s")
+        if load_id in by_id and isinstance(elapsed, (int, float)):
+            # The wait goes on: the time Home Assistant was down does not count.
+            since = _naive_local(dt_util.now()) - timedelta(seconds=elapsed)
+            self.engine.restore_start_timer(load_id, since, bool(starting.get("handover")))
+            _LOGGER.info(
+                "Start: %s goes on with its start count (%.0f s done)",
+                by_id[load_id].name,
+                elapsed,
+            )
 
     def _adopt_new(self) -> None:
         """A consumer just added that is already on stays on, in Forced,
@@ -638,6 +673,8 @@ class GausSolarManager:
         self.automatic = bool(saved.get("automatic", DEFAULT_AUTOMATIC))
         self._saved_running = list(saved.get("running", []))
         self._saved_at = dt_util.parse_datetime(saved.get("saved_at") or "")
+        starting = saved.get("starting")
+        self._saved_starting = starting if isinstance(starting, dict) else None
         ids = {c.id for c in self.consumers}
         if "order" in saved:
             self._new_ids = ids - set(saved["order"])
@@ -704,6 +741,14 @@ class GausSolarManager:
         self._saved_modes = self.engine.modes
         self._saved_phases = self.engine.forced_temper_phases
 
+    def _starting_to_save(self) -> dict[str, Any] | None:
+        timer = self.engine.start_timer
+        if timer is None:
+            return None
+        load_id, since, handover = timer
+        elapsed = (_naive_local(dt_util.now()) - since).total_seconds()
+        return {"id": load_id, "elapsed_s": max(0.0, elapsed), "handover": handover}
+
     async def _save(self) -> None:
         discharged = self.engine.discharged_load_ids
         modes = self.engine.modes
@@ -741,6 +786,7 @@ class GausSolarManager:
                     }
                     for load_id, since in self.engine.running_since
                 ],
+                "starting": self._starting_to_save(),
                 "saved_at": dt_util.utcnow().isoformat(),
             }
         )

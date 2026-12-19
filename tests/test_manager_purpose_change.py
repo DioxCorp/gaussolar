@@ -66,6 +66,7 @@ async def test_a_late_report_of_an_own_order_is_not_outside_switching(hass, free
 
 async def test_a_restart_does_not_stop_a_forced_templar_mid_heating(hass, freezer, relays):
     """Seen on 2026-12-14: heating at 79 °C in 60-90, HA restarted, it rested."""
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
     from homeassistant.core import CoreState
 
     midday(freezer)
@@ -80,6 +81,8 @@ async def test_a_restart_does_not_stop_a_forced_templar_mid_heating(hass, freeze
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     hass.set_state(CoreState.running)
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
     await advance(hass, freezer, 0.5)
     assert state(hass, "climate.salon") == "heat"
     assert state(hass, "switch.rad1") == "on"  # goes on heating up to 90

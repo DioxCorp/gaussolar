@@ -43,6 +43,7 @@ The GausSolar panel at a sunny midday (example data): priority list, live readin
 - **Templar** (storage heaters with an internal probe): heat only up to a range of the internal probe (by default 30–60, 60–90 or 90–120 °C), for empty rooms.
 - **Battery:** below 40 % (or without a reading) only one consumer runs at a time, from 40 % to 75 % two, from 75 % no limit.
 - **Invalid readings** are never taken as zero or cold: the consumer stops and the turn passes.
+- **Restarts:** after a restart of Home Assistant of up to 15 minutes (an update, for example), the consumers that were on stay on and the start countdown goes on where it was.
 
 ## Requirements
 
