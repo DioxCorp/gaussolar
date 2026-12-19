@@ -1,11 +1,27 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/gaussolar-icon-dark.svg">
-    <img src="assets/logo/gaussolar-icon-light.svg" alt="GausSolar logo" width="160">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/DioxCorp/gaussolar/main/assets/logo/gaussolar-icon-dark.svg">
+    <img src="https://raw.githubusercontent.com/DioxCorp/gaussolar/main/assets/logo/gaussolar-icon-light.svg" alt="GausSolar logo" width="160">
   </picture>
 </p>
 
-# GausSolar
+<h1 align="center">GausSolar</h1>
+
+<p align="center"><b>Your solar surplus, put to work.</b></p>
+
+<p align="center">
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=DioxCorp&amp;repository=gaussolar&amp;category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open your Home Assistant instance and open this repository in the Marketplace"></a>
+  <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=gaussolar"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Open your Home Assistant instance and add the GausSolar integration"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/DioxCorp/gaussolar/releases"><img src="https://img.shields.io/github/v/release/DioxCorp/gaussolar?label=release" alt="Latest release"></a>
+  <a href="https://github.com/DioxCorp/gaussolar/releases"><img src="https://img.shields.io/github/v/release/DioxCorp/gaussolar?include_prereleases&amp;label=beta&amp;color=orange" alt="Latest beta"></a>
+  <img src="https://img.shields.io/badge/Home%20Assistant-2026.12%2B-41BDF5.svg" alt="Home Assistant 2026.12+">
+  <a href="https://github.com/DioxCorp/gaussolar/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/DioxCorp/gaussolar/tests.yml?branch=main&amp;label=tests" alt="Tests"></a>
+  <a href="https://github.com/DioxCorp/gaussolar/actions/workflows/validate.yml"><img src="https://img.shields.io/github/actions/workflow/status/DioxCorp/gaussolar/validate.yml?branch=main&amp;label=Marketplace%20%2F%20hassfest" alt="Marketplace / hassfest validation"></a>
+  <a href="https://github.com/DioxCorp/gaussolar/blob/main/LICENSE"><img src="https://img.shields.io/github/license/DioxCorp/gaussolar?label=license" alt="License: MIT"></a>
+</p>
 
 Solar surplus load manager for Home Assistant: storage heaters, simple radiators, water heaters and air conditioners, switched on and off by PV production, base consumption, battery state of charge and a priority order.
 
@@ -25,15 +41,15 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 The GausSolar panel at a sunny midday (example data): priority list, live readings, state of each consumer and the day's history.
 
 <p align="center">
-  <img src="assets/screenshots/panel.webp" alt="GausSolar panel: priority list, readings and history" width="760">
+  <img src="https://raw.githubusercontent.com/DioxCorp/gaussolar/main/assets/screenshots/panel.webp" alt="GausSolar panel: priority list, readings and history" width="760">
 </p>
 
 <details>
 <summary>On a phone, and the Settings tab</summary>
 
 <p align="center">
-  <img src="assets/screenshots/panel-mobile.webp" alt="GausSolar panel on a phone" width="300">
-  <img src="assets/screenshots/settings.webp" alt="GausSolar Settings tab" width="520">
+  <img src="https://raw.githubusercontent.com/DioxCorp/gaussolar/main/assets/screenshots/panel-mobile.webp" alt="GausSolar panel on a phone" width="300">
+  <img src="https://raw.githubusercontent.com/DioxCorp/gaussolar/main/assets/screenshots/settings.webp" alt="GausSolar Settings tab" width="520">
 </p>
 </details>
 
@@ -55,10 +71,16 @@ The GausSolar panel at a sunny midday (example data): priority list, live readin
 
 ## Installation (Marketplace)
 
-1. Settings → Marketplace → ⋮ → **Custom repositories** → add `https://github.com/DioxCorp/gaussolar` as type **Integration**.
-2. Search for **GausSolar** in the Marketplace and download it.
+[![Open your Home Assistant instance and open this repository in the Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=DioxCorp&repository=gaussolar&category=integration)
+
+1. Click the button above, or in Settings → Marketplace → ⋮ → **Custom repositories** add `https://github.com/DioxCorp/gaussolar` as type **Integration**.
+2. Download **GausSolar** from its Marketplace page.
 3. Restart Home Assistant.
-4. Settings → Devices & services → **Add integration** → GausSolar. The form comes prefilled with the sensors the Energy dashboard uses (every inverter, the grid meter, the battery) and a weather entity; keep them to follow the Energy dashboard (picked up again whenever it changes) or choose others. Add the base consumption and, with a grid meter, the contracted power. A price-based control source, if one is installed, is taken on its own (change it with **Reconfigure**).
+4. Settings → Devices & services → **Add integration** → GausSolar, or this button:
+
+   [![Open your Home Assistant instance and add the GausSolar integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=gaussolar)
+
+    The form comes prefilled with the sensors the Energy dashboard uses (every inverter, the grid meter, the battery) and a weather entity; keep them to follow the Energy dashboard (picked up again whenever it changes) or choose others. Add the base consumption and, with a grid meter, the contracted power. A price-based control source, if one is installed, is taken on its own (change it with **Reconfigure**).
 5. If some consumers hang from a line with its own meter and breaker (a floor, the garage), **Add circuit** for each one: name, the sensor measuring it (A or W) and its breaker rating.
 6. **Add consumer** for each load: type, name, room, device, relay, meter, nominal power, for storage heaters the internal and room probes and, if there are circuits, the circuit it hangs from.
 
