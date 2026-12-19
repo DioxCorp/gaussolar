@@ -84,7 +84,7 @@ const TEXT = {
     batteryTiers: "Batería",
     ranges: "Rangos de Templar",
     rangesText: "Las tres opciones del desplegable «Finalidad». Cambiarlas afecta a todos los acumuladores que las usan.",
-    batteryText: "Cuántos consumidores pueden estar encendidos a la vez según la carga de la batería. Los forzados cuentan.",
+    batteryText: "Cuántos consumidores pueden estar encendidos a la vez según la carga de la batería. Los forzados cuentan, salvo uno lleno que no consume.",
     noBatteryText: "No hay sensor de batería configurado: estos tramos no se aplican.",
     tierBelow: "Por debajo de",
     tierLoads: "a la vez",
@@ -202,7 +202,7 @@ const TEXT = {
     batteryTiers: "Battery",
     ranges: "Templar ranges",
     rangesText: "The three choices of the Purpose list. Changing them affects every storage heater that uses them.",
-    batteryText: "How many consumers may be on at once, by battery charge. Forced ones count.",
+    batteryText: "How many consumers may be on at once, by battery charge. Forced ones count, except a full one that draws nothing.",
     noBatteryText: "No battery sensor is configured: these tiers do not apply.",
     tierBelow: "Below",
     tierLoads: "at once",
@@ -1053,7 +1053,9 @@ class GausSolarPanel extends HTMLElement {
     let tick = first.getTime() + 3600000;
     while (tick < history.end) {
       if (new Date(tick).getHours() % (step / 3600000) === 0 && tick - history.start > total * 0.03 && history.end - tick > total * 0.03) {
-        const mark = el("span", {}, time(tick));
+        // On a phone only the hour, so "12:00 AM" style labels do not overlap.
+        const label = this._narrow ? new Date(tick).toLocaleTimeString(lang, { hour: "numeric" }) : time(tick);
+        const mark = el("span", {}, label);
         mark.style.left = pct(tick);
         axis.append(mark);
       }

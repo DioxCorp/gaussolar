@@ -1,0 +1,36 @@
+name: Bug report
+description: Something GausSolar does wrong (in English or Spanish)
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Questions and ideas go to [Discussions](https://github.com/DioxCorp/gaussolar/discussions).
+        Do not paste tokens, passwords or IP addresses.
+  - type: input
+    id: version
+    attributes:
+      label: GausSolar version
+      placeholder: e.g. 0.4.0b6
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: e.g. 2026.12.2
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Which consumer, at what time, and its state in the panel.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or data log
+      description: Lines from Settings → System → Logs that mention gaussolar, or the day's CSV from the panel (Data log).
+      render: text
