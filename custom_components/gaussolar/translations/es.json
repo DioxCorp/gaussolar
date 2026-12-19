@@ -18,7 +18,7 @@
           "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
           "grid_sensor": "La potencia que entra de la red (el contador general), en W o kW. Si tu medidor da una sola potencia, positiva al tomar y negativa al verter, ponla aquí y deja vacío el campo siguiente. Hace falta para la potencia contratada: GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
           "grid_export_sensor": "Si tu medidor da por separado la potencia que se toma y la que se vierte (por ejemplo, dos sensores positivos de un SMA Home Manager), pon aquí la vertida: GausSolar resta una de otra.",
-          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo y el siguiente se prevén nublados, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado (y los que se llenaron vuelven a Forzado), para no tener que forzarlos cada día sin sol."
+          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo se prevé nublado, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado, para no tener que forzarlos cada día sin sol."
         }
       },
       "reconfigure": {
@@ -41,7 +41,7 @@
           "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
           "grid_sensor": "La potencia que entra de la red (el contador general), en W o kW. Si tu medidor da una sola potencia, positiva al tomar y negativa al verter, ponla aquí y deja vacío el campo siguiente. Hace falta para la potencia contratada: GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
           "grid_export_sensor": "Si tu medidor da por separado la potencia que se toma y la que se vierte (por ejemplo, dos sensores positivos de un SMA Home Manager), pon aquí la vertida: GausSolar resta una de otra.",
-          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo y el siguiente se prevén nublados, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado (y los que se llenaron vuelven a Forzado), para no tener que forzarlos cada día sin sol.",
+          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo se prevé nublado, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado, para no tener que forzarlos cada día sin sol.",
           "cheap_grid_entity": "Un sensor binario de una fuente de control por precio. Encendido: GausSolar puede encender con la red los acumuladores en Carga y las cargas resistivas en Automático, por orden de prioridad y sin pasar de la potencia contratada (hace falta el medidor de red). Al apagarse, apaga lo que el sol no cubra. No disponible = apagado.",
           "stop_loads_entity": "Un sensor binario de una fuente de control por precio. Encendido (precio de pico): GausSolar apaga todo salvo los aires acondicionados, también lo forzado, y no enciende nada; al acabar, lo forzado vuelve a encenderse. No disponible = apagado.",
           "cycle_reset_entity": "Un sensor de fecha y hora. GausSolar hace el reinicio de ciclo a esa hora en vez de a las 06:00. Sin valor válido, vuelve a las 06:00."

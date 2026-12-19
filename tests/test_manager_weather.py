@@ -1,4 +1,4 @@
-"""Bad weather today and tomorrow: the cycle reset keeps forced loads."""
+"""Bad weather on the day of the cycle reset: it keeps forced loads."""
 
 from datetime import timedelta
 
@@ -76,12 +76,13 @@ def evening(freezer) -> None:
     freezer.move_to(dt_util.as_utc(at))
 
 
-def test_bad_weather_needs_both_days_bad():
+def test_bad_weather_looks_at_the_day_of_the_reset_only():
     today = dt_util.now().date()
     assert bad_weather_ahead(forecast("rainy", "snowy"), today) is True
-    assert bad_weather_ahead(forecast("rainy", "partlycloudy"), today) is False
+    assert bad_weather_ahead(forecast("rainy", "partlycloudy"), today) is True
+    assert bad_weather_ahead(forecast("rainy"), today) is True
     assert bad_weather_ahead(forecast("sunny", "rainy"), today) is False
-    assert bad_weather_ahead(forecast("rainy"), today) is None
+    assert bad_weather_ahead(forecast("partlycloudy", "rainy"), today) is False
     assert bad_weather_ahead(None, today) is None
     assert bad_weather_ahead([{"datetime": "nonsense", "condition": "rainy"}], today) is None
 
@@ -114,7 +115,7 @@ async def test_forced_loads_kept_with_bad_weather(
 
 
 async def test_forced_loads_reset_with_good_weather(hass, freezer, relays, weather):
-    weather["conditions"] = ("rainy", "sunny", "sunny")
+    weather["conditions"] = ("sunny", "sunny", "sunny")
     evening(freezer)
     entry = await setup(hass)
     manager = entry.runtime_data
@@ -124,6 +125,21 @@ async def test_forced_loads_reset_with_good_weather(hass, freezer, relays, weath
     await advance(hass, freezer, 8 * 60 + 10)
     assert manager.mode_of(rad1) is Mode.AUTO
     assert state(hass, "switch.rad1") == "off"
+
+
+async def test_a_good_day_after_does_not_matter(hass, freezer, relays, weather):
+    # The night of 2026-12-18: rain on the day of the reset, partly cloudy
+    # the day after. Only the day of the reset counts: forced loads stay.
+    weather["conditions"] = ("cloudy", "rainy", "partlycloudy")
+    evening(freezer)
+    entry = await setup(hass)
+    manager = entry.runtime_data
+    assert manager.bad_weather is True
+    rad1 = manager.consumers[0].id
+    manager.set_mode(rad1, Mode.FORCED)
+    await advance(hass, freezer, 8 * 60 + 10)
+    assert manager.mode_of(rad1) is Mode.FORCED
+    assert state(hass, "switch.rad1") == "on"
 
 
 async def test_without_forecast_the_reset_is_normal(hass, freezer, relays):
@@ -138,9 +154,9 @@ async def test_without_forecast_the_reset_is_normal(hass, freezer, relays):
 
 
 async def test_midnight_reset_judges_the_day_that_starts(hass, freezer, relays, weather):
-    # Today sunny, tomorrow and the day after rainy. With a reset at
-    # midnight, the days that count are tomorrow and the day after.
-    weather["conditions"] = ("sunny", "rainy", "rainy", "sunny")
+    # Today sunny, tomorrow rainy. With a reset at midnight, the day that
+    # counts is tomorrow.
+    weather["conditions"] = ("sunny", "rainy", "sunny")
     at = dt_util.now().replace(hour=23, minute=20, second=0, microsecond=0)
     freezer.move_to(dt_util.as_utc(at))
     entry = await setup(hass)

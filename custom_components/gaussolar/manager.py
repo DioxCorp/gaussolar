@@ -581,7 +581,7 @@ class GausSolarManager:
 
     async def _refresh_forecast(self) -> None:
         """Read the daily forecast; with bad weather on the day of the next
-        cycle reset and the one after, that reset keeps Forced loads. Any
+        cycle reset, that reset keeps Forced loads. Any
         failure: unknown (normal reset)."""
         if not self.weather_entity:
             return
@@ -605,7 +605,7 @@ class GausSolarManager:
         return bad_weather_ahead(self._forecast, day, dt_util.as_local)
 
     def _update_keep_forced(self) -> None:
-        """Judge the day of the next reset (midnight or 06:00) and the next."""
+        """Judge the day of the next reset (midnight or 06:00)."""
         if not self.weather_entity:
             return
         reset = self.engine.next_reset or self.engine.next_reset_after(
@@ -613,7 +613,7 @@ class GausSolarManager:
         )
         verdict = self._bad_weather_from(reset.date())
         if verdict != self.bad_weather:
-            _LOGGER.info("Bad weather on %s and the day after: %s", reset.date(), verdict)
+            _LOGGER.info("Bad weather on %s: %s", reset.date(), verdict)
         self.bad_weather = verdict
         self.engine.set_keep_forced(bool(verdict))
 
