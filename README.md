@@ -13,15 +13,33 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 
 - Design decisions (in Spanish): [docs/DECISIONES.md](docs/DECISIONES.md)
 - How the code works, step by step for non-programmers (in Spanish): [docs/guia/](docs/guia/README.md)
+- Questions and ideas: [Discussions](https://github.com/DioxCorp/gaussolar/discussions); bugs: [Issues](https://github.com/DioxCorp/gaussolar/issues) (English or Spanish)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Logo and brand files (free to reuse): [assets/logo/](assets/logo/)
 - License: MIT
+
+## Screenshots
+
+The GausSolar panel at a sunny midday (example data): priority list, live readings, state of each consumer and the day's history.
+
+<p align="center">
+  <img src="assets/screenshots/panel.webp" alt="GausSolar panel: priority list, readings and history" width="760">
+</p>
+
+<details>
+<summary>On a phone, and the Settings tab</summary>
+
+<p align="center">
+  <img src="assets/screenshots/panel-mobile.webp" alt="GausSolar panel on a phone" width="300">
+  <img src="assets/screenshots/settings.webp" alt="GausSolar Settings tab" width="520">
+</p>
+</details>
 
 ## How it decides
 
 - **Start:** the first waiting consumer in the priority list starts when production ≥ base load + power already committed + 1.25 × its nominal power, held for 5 minutes (dips under 1 minute are forgiven). When a consumer leaves its slot on its own (finished, or no reading), the next one only needs 1 minute.
 - **Stop:** when production does not cover base load + committed power for 1 minute, the last consumer started is switched off (one per minute).
-- **Full:** a consumer with its own meter that drops below 1/10 of its nominal power for 1 minute is *Discharged* and frees its slot until 06:00.
+- **Full:** a consumer with its own meter that drops below 1/10 of its nominal power for 1 minute is *Discharged* and frees its slot until 06:00 (a Forced one stays on and only frees its slot while it draws nothing).
 - **Templar** (storage heaters with an internal probe): heat only up to a range of the internal probe (by default 30–60, 60–90 or 90–120 °C), for empty rooms.
 - **Battery:** below 40 % (or without a reading) only one consumer runs at a time, from 40 % to 75 % two, from 75 % no limit.
 - **Invalid readings** are never taken as zero or cold: the consumer stops and the turn passes.
@@ -29,13 +47,13 @@ Solar surplus load manager for Home Assistant: storage heaters, simple radiators
 ## Requirements
 
 - Home Assistant 2026.12 or newer.
-- [HACS](https://hacs.xyz).
+- The Marketplace (Settings → Marketplace, built into Home Assistant since 2026.11; formerly [HACS](https://hacs.xyz)).
 - One relay (a `switch` entity) per load. A power meter per load is strongly recommended.
 
-## Installation (HACS)
+## Installation (Marketplace)
 
-1. HACS → ⋮ → **Custom repositories** → add `https://github.com/DioxCorp/gaussolar` as type **Integration**.
-2. Search for **GausSolar** in HACS and download it.
+1. Settings → Marketplace → ⋮ → **Custom repositories** → add `https://github.com/DioxCorp/gaussolar` as type **Integration**.
+2. Search for **GausSolar** in the Marketplace and download it.
 3. Restart Home Assistant.
 4. Settings → Devices & services → **Add integration** → GausSolar. The form comes prefilled with the sensors the Energy dashboard uses (every inverter, the grid meter, the battery) and a weather entity; keep them to follow the Energy dashboard (picked up again whenever it changes) or choose others. Add the base consumption and, with a grid meter, the contracted power. A price-based control source, if one is installed, is taken on its own (change it with **Reconfigure**).
 5. If some consumers hang from a line with its own meter and breaker (a floor, the garage), **Add circuit** for each one: name, the sensor measuring it (A or W) and its breaker rating.
