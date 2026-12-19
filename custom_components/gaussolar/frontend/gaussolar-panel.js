@@ -296,10 +296,10 @@ button { font-family: inherit; }
 ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 li { position: relative; padding: 10px 12px 10px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; transition: background 0.15s; }
 li:hover { background: var(--secondary-background-color, #242424); }
-li { isolation: isolate; }
-/* Start countdown: a watermark behind the row, in the text colour, so it
-   lightens a dark card and darkens a light one. */
-.countdown { position: absolute; z-index: -1; top: 50%; right: 470px; transform: translateY(-50%); font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--primary-text-color, #e1e1e1); opacity: 0.13; pointer-events: none; user-select: none; }
+/* Start countdown: a watermark in free space of the row, in the text
+   colour, so it lightens a dark card and darkens a light one. No stacking
+   context on the row: the mode menu must open above the next rows. */
+.countdown { position: absolute; z-index: 0; top: 50%; right: 470px; transform: translateY(-50%); font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--primary-text-color, #e1e1e1); opacity: 0.13; pointer-events: none; user-select: none; }
 li.dragging { opacity: 0.4; }
 li.over { outline: 2px dashed var(--gs-primary); outline-offset: 2px; }
 .handle { cursor: grab; color: var(--gs-muted); display: flex; padding: 10px 4px; touch-action: none; border: none; background: transparent; border-radius: 8px; }
