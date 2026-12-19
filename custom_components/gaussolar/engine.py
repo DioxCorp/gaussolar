@@ -758,7 +758,8 @@ class Engine:
         """Put back loads that were ON in Automatic, with when they started.
 
         Only right after creating the engine, for a reload of the
-        configuration (the caller checks the relays really are ON). Given in
+        configuration or a short restart of Home Assistant (the caller
+        checks the relays really are ON). Given in
         start order, so LIFO shutdown stays the same. Unknown ids, loads in
         a manual mode and DISCHARGED loads are ignored.
         """
@@ -771,6 +772,25 @@ class Engine:
             ):
                 self._on.append(load_id)
                 self._on_since[load_id] = since
+
+    @property
+    def start_timer(self) -> tuple[str, datetime, bool] | None:
+        """The start count to save across a restart: the load, since when
+        its condition holds, and whether it is a handover (short wait)."""
+        if self._candidate_id is None or self._condition_since is None:
+            return None
+        return self._candidate_id, self._condition_since, self._handover_since is not None
+
+    def restore_start_timer(self, load_id: str, since: datetime, handover: bool) -> None:
+        """Put back a start count saved before a restart or a reload, so the
+        wait goes on where it was. If that load is no longer the next one,
+        the first evaluation starts the count again, as usual."""
+        if load_id not in self._by_id:
+            return
+        self._candidate_id = load_id
+        self._condition_since = since
+        self._dip_since = None
+        self._handover_since = since if handover else None
 
     @property
     def running_since(self) -> list[tuple[str, datetime]]:
