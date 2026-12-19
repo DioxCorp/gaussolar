@@ -152,3 +152,23 @@ def test_cut_for_lack_of_production_is_not_a_handover():
     assert engine.evaluate(sun + m(1), PLENTY, readings) == []
     assert engine.evaluate(sun + m(9), PLENTY, readings) == []
     assert engine.evaluate(sun + m(10), PLENTY, readings) == [on("radiator_2")]
+
+
+def test_start_countdown_names_the_next_load_and_its_start_time():
+    engine = Engine(engine_config(base_load_w=BASE), [RAD1, RAD2])
+    readings = {"radiator_1": reading(), "radiator_2": reading()}
+    assert engine.start_countdown is None
+    engine.evaluate(T0, ONE_LOAD, readings)
+    assert engine.start_countdown == ("radiator_1", T0 + engine.config.start_delay)
+    engine.evaluate(T0 + engine.config.start_delay, ONE_LOAD, readings)
+    assert engine.start_countdown is None  # started: nothing counting
+
+
+def test_start_countdown_is_short_on_a_handover():
+    engine = first_running(RAD1)
+    released = discharge_rad1(engine)
+    readings = {"radiator_1": reading(5), "radiator_2": reading()}
+    engine.evaluate(released + s(5), ONE_LOAD, readings)
+    load_id, at = engine.start_countdown
+    assert load_id == "radiator_2"
+    assert at - (released + s(5)) <= engine.config.handover_delay

@@ -136,7 +136,11 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
             }
         )
     readings = manager.circuit_readings()
+    countdown = manager.start_countdown()
     return {
+        "starting": {"id": countdown[0], "in_s": round(countdown[1], 1)}
+        if countdown
+        else None,
         "automatic": manager.automatic,
         "season": manager.season,
         "bad_weather": manager.bad_weather,

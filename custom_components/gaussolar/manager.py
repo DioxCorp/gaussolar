@@ -899,6 +899,15 @@ class GausSolarManager:
             self.hass.async_create_task(self._save())
         self._notify()
 
+    def start_countdown(self) -> tuple[str, float] | None:
+        """The consumer counting down to its start and the seconds left."""
+        countdown = self.engine.start_countdown
+        if countdown is None:
+            return None
+        load_id, at = countdown
+        left = (at - _naive_local(dt_util.now())).total_seconds()
+        return load_id, max(0.0, left)
+
     @callback
     def _notify(self) -> None:
         for listener in self._listeners:
