@@ -102,3 +102,14 @@ def test_old_range_ids_are_understood():
     assert temper_range_id("mid") == "mid"
     assert temper_range_id("10-20") is None
     assert temper_range_id(None) is None
+
+
+def test_measured_base_load_threshold():
+    assert Settings().measured_base_from_pct == 90
+    assert Settings().global_config(True).measured_base_from_pct == 90
+    # Off with 0, and without a battery sensor.
+    assert Settings(measured_base_from_pct=0).global_config(True).measured_base_from_pct is None
+    assert Settings().global_config(False).measured_base_from_pct is None
+    with pytest.raises(SettingsError) as err:
+        Settings(measured_base_from_pct=101)
+    assert err.value.field == "measured_base_from_pct"

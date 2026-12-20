@@ -41,6 +41,8 @@ class Settings:
     stop_delay_min: float = 1.0
     start_dip_tolerance_min: float = 1.0
     start_margin: float = 1.25
+    # From this battery level up, the base load is measured (0 = never).
+    measured_base_from_pct: float = 90.0
     compressor_rest_min: float = 5.0
     # Contracted power (0 = no limit; needs a grid meter), the margin kept
     # below it to start a load, and how long above it before a cut.
@@ -70,6 +72,7 @@ class Settings:
                 "start_dip_tolerance_min", "must be shorter than the start wait"
             )
         _number("start_margin", self.start_margin, 1, 3)
+        _number("measured_base_from_pct", self.measured_base_from_pct, 0, 100)
         _number("compressor_rest_min", self.compressor_rest_min, 0, 30)
         _number("contracted_power_w", self.contracted_power_w, 0, 100_000)
         _number("contract_safety_w", self.contract_safety_w, 0, 5_000)
@@ -164,6 +167,11 @@ class Settings:
             ),
             contract_safety_w=self.contract_safety_w,
             overload_delay=timedelta(seconds=self.overload_cut_s),
+            measured_base_from_pct=(
+                self.measured_base_from_pct
+                if has_battery_sensor and self.measured_base_from_pct > 0
+                else None
+            ),
         )
 
 

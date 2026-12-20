@@ -381,7 +381,8 @@ def meter_sensors(
 
 def sources_from_prefs(sources: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """The live sensors the dashboard uses: solar power (all inverters),
-    grid power (positive = from the grid) and battery state of charge.
+    grid power (positive = from the grid), battery state of charge and
+    battery power (positive = discharging).
     A grid meter giving drawn and sent power apart also has them as
     ``grid_from`` and ``grid_to`` (``grid`` is then Home Assistant's net)."""
     solar = [
@@ -399,12 +400,17 @@ def sources_from_prefs(sources: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         (str(s["stat_soc"]) for s in sources if s.get("type") == "battery" and s.get("stat_soc")),
         None,
     )
+    battery_power = next(
+        (str(s["stat_rate"]) for s in sources if s.get("type") == "battery" and s.get("stat_rate")),
+        None,
+    )
     return {
         "production": solar,
         "grid": grid,
         "grid_from": power.get("stat_rate_from") if power.get("stat_rate_to") else None,
         "grid_to": power.get("stat_rate_to") if power.get("stat_rate_from") else None,
         "battery": battery,
+        "battery_power": battery_power,
     }
 
 

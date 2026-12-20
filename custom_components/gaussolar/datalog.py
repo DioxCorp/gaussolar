@@ -44,6 +44,11 @@ COLUMNS = (
     "grid_w",
     "cheap_grid",
     "stopped_for_peak",
+    # Added in 0.6: battery power (+ discharging), the house's own load
+    # measured (5-minute average) and the base load in use.
+    "battery_w",
+    "passive_w",
+    "base_load_w",
 )
 
 

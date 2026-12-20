@@ -99,6 +99,7 @@ from .const import (
 from . import energy
 from .datalog import DataLog
 from .forecast import bad_weather_ahead
+from .passive_load import PassiveLoadAverage, passive_load_w
 from .settings import Settings, SettingsError, temper_range_id
 from .engine import (
     Action,
@@ -270,6 +271,8 @@ class GausSolarManager:
         self.use_energy: bool = bool(data.get(CONF_USE_ENERGY))
         self.production_sensors: list[str] = list(data.get(CONF_PRODUCTION_SENSORS) or [])
         self.battery_sensor: str | None = data.get(CONF_BATTERY_SENSOR)
+        # Battery power (+ discharging): only from the Energy dashboard.
+        self.battery_power_sensor: str | None = None
         self.weather_entity: str | None = data.get(CONF_WEATHER_ENTITY)
         self.grid_sensor: str | None = data.get(CONF_GRID_SENSOR)
         self.grid_export_sensor: str | None = data.get(CONF_GRID_EXPORT_SENSOR)
@@ -320,6 +323,8 @@ class GausSolarManager:
         # Relays being measured from the consumer form: left alone.
         self._held: set[str] = set()
         self.production_w: float | None = None
+        # The house's own load, measured (used with a high battery).
+        self._passive = PassiveLoadAverage()
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
@@ -432,6 +437,7 @@ class GausSolarManager:
         self.grid_sensor = sources["grid"]
         self.grid_export_sensor = None  # The dashboard's net power already.
         self.battery_sensor = sources["battery"]
+        self.battery_power_sensor = sources.get("battery_power")
         if not self.production_sensors:
             _LOGGER.warning(
                 "The energy dashboard has no solar power sensor: nothing will start"
@@ -573,8 +579,9 @@ class GausSolarManager:
 
     async def _start_watching(self) -> None:
         watched = set(self.production_sensors)
-        if self.battery_sensor:
-            watched.add(self.battery_sensor)
+        for entity_id in (self.battery_sensor, self.battery_power_sensor):
+            if entity_id:
+                watched.add(entity_id)
         for info in self.circuit_info.values():
             for key in ("current", "power", "voltage"):
                 if info[key]:
@@ -881,6 +888,7 @@ class GausSolarManager:
         battery = _float_state(self.hass, self.battery_sensor)
         self._read_control_source()
         reset_due = self.engine.next_reset
+        self._passive.add(now, self._passive_now())
         commands = self.engine.evaluate(
             _naive_local(now),
             self.production_w,
@@ -888,6 +896,7 @@ class GausSolarManager:
             battery,
             self.grid_w(),
             self.circuit_readings(),
+            self._passive.average(now),
         )
         if self.automatic:
             for command in commands:
@@ -905,6 +914,30 @@ class GausSolarManager:
                 self._log_event(now, consumer, f"would_{_service(command)}")
         self._schedule()
         self._after_change()
+
+    def battery_w(self) -> float | None:
+        """Battery power in W, positive when discharging (None: unknown)."""
+        if not self.battery_power_sensor:
+            return None
+        return to_watts(_power_reading(self.hass, self.battery_power_sensor))
+
+    def _passive_now(self) -> float | None:
+        """The house's own load now: production + grid + battery - what
+        GausSolar's loads draw. A meter shared by several loads counts once;
+        a load without a meter, or with no reading, counts as 0 only while
+        its relay is off. None when anything is unknown."""
+        loads: list[float | None] = []
+        meters: dict[str, bool] = {}  # meter -> some load on it is on
+        for consumer in self.consumers:
+            on = self._relay_state(consumer) != STATE_OFF
+            if consumer.power_sensor:
+                meters[consumer.power_sensor] = meters.get(consumer.power_sensor, False) or on
+            elif on:
+                loads.append(None)
+        for meter, on in meters.items():
+            power = to_watts(_power_reading(self.hass, meter))
+            loads.append(power if power is not None or on else 0.0)
+        return passive_load_w(self.production_w, self.grid_w(), self.battery_w(), loads)
 
     @callback
     def _read_control_source(self) -> None:
@@ -1315,6 +1348,9 @@ class GausSolarManager:
             "battery_pct": _float_state(self.hass, self.battery_sensor),
             "grid_w": self.grid_w(),
             "committed_w": self.engine.committed_power_w,
+            "battery_w": self.battery_w(),
+            "passive_w": self._passive.average(dt_util.now()),
+            "base_load_w": self.engine.base_load_w,
             "cheap_grid": self.engine.cheap_grid,
             "stopped_for_peak": self.engine.stopped_for_peak,
         }

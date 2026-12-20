@@ -147,10 +147,17 @@ class GlobalConfig:
     cutoff_grace: timedelta = DEFAULT_CUTOFF_GRACE
     cutoff_hold: timedelta = DEFAULT_CUTOFF_HOLD
     load_reading_tolerance: timedelta = DEFAULT_LOAD_READING_TOLERANCE
+    # From this battery level up, the measured base load (passed to
+    # evaluate) replaces base_load_w; None = always the fixed one.
+    measured_base_from_pct: float | None = None
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.base_load_w) or self.base_load_w < 0:
             raise ValueError("base_load_w must be >= 0")
+        if self.measured_base_from_pct is not None and not (
+            0 < self.measured_base_from_pct <= 100
+        ):
+            raise ValueError("measured_base_from_pct must be in (0, 100]")
         if not math.isfinite(self.start_margin) or self.start_margin < 1.0:
             raise ValueError("start_margin must be >= 1.0")
         for name in (
@@ -378,6 +385,9 @@ class Engine:
             raise ValueError("load priorities must be unique")
 
         self._config = config
+        # Base load used in the last evaluation, and whether it was measured.
+        self._base_load_w = config.base_load_w
+        self._base_measured = False
         self._loads = sorted(loads, key=lambda load: load.priority)
         self._by_id = {load.load_id: load for load in self._loads}
         # Loads ON in Automatic mode, in start order (LIFO shutdown).
@@ -674,6 +684,16 @@ class Engine:
     @property
     def grid_w(self) -> float | None:
         return self._grid_w
+
+    @property
+    def base_load_w(self) -> float:
+        """Base load used in the last evaluation (fixed or measured)."""
+        return self._base_load_w
+
+    @property
+    def base_measured(self) -> bool:
+        """The last evaluation used the measured base load."""
+        return self._base_measured
 
     @property
     def battery_low(self) -> bool:
@@ -985,8 +1005,14 @@ class Engine:
         battery_pct: float | None = None,
         grid_w: float | None = None,
         circuits: Mapping[str, CircuitReading] | None = None,
+        measured_base_w: float | None = None,
     ) -> list[Command]:
         """Decide what to do now.
+
+        ``measured_base_w``: the house's own load measured now (average,
+        without GausSolar's loads); used instead of the fixed base load
+        while the battery is at or above ``measured_base_from_pct``.
+        None = no valid measurement (the fixed one is used).
 
         ``circuits``: current through each circuit with a limit, by id.
 
@@ -1008,10 +1034,28 @@ class Engine:
         self._now = now
         self._grid_w = grid_w if grid_w is not None and math.isfinite(grid_w) else None
         self._circuit_readings = dict(circuits or {})
+        self._base_measured = self._use_measured_base(battery_pct, measured_base_w)
+        self._base_load_w = (
+            max(0.0, measured_base_w)
+            if self._base_measured and measured_base_w is not None
+            else self._config.base_load_w
+        )
         self._track_compressors(now, readings)
         commands = self._evaluate(now, production_w, readings, battery_pct)
         self._track_compressors(now, readings)
         return commands
+
+    def _use_measured_base(
+        self, battery_pct: float | None, measured_base_w: float | None
+    ) -> bool:
+        threshold = self._config.measured_base_from_pct
+        return (
+            threshold is not None
+            and measured_base_w is not None
+            and math.isfinite(measured_base_w)
+            and _valid_pct(battery_pct)
+            and battery_pct >= threshold  # type: ignore[operator]
+        )
 
     def _track_compressors(
         self, now: datetime, readings: Mapping[str, LoadReading]
@@ -1106,7 +1150,7 @@ class Engine:
         if (
             self._on
             and not self._cheap
-            and production_w < self._config.base_load_w + self.committed_power_w
+            and production_w < self._base_load_w + self.committed_power_w
         ):
             if self._shortfall_since is None:
                 self._shortfall_since = now
@@ -1181,7 +1225,7 @@ class Engine:
                 production = production_w or 0.0
                 while (
                     self._on
-                    and production < self._config.base_load_w + self.committed_power_w
+                    and production < self._base_load_w + self.committed_power_w
                 ):
                     commands.append(self._turn_off(self._on[-1]))
         return commands
@@ -1568,7 +1612,7 @@ class Engine:
             production_w is not None
             and production_w
             >= start_threshold_w(
-                self._config.base_load_w,
+                self._base_load_w,
                 self.committed_power_w,
                 candidate.nominal_power_w,
                 self._config.start_margin,
