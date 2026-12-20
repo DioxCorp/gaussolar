@@ -43,6 +43,8 @@ const TEXT = {
     noLog: "Todavía no hay registro: se escribe cada minuto.",
     production: "Producción",
     committed: "Comprometida",
+    baseLoad: "Consumo base",
+    baseMeasured: "Consumo base medido",
     battery: "Batería",
     atOnce: "Cargas a la vez",
     grid: "Red",
@@ -109,6 +111,7 @@ const TEXT = {
       contract_safety_w: ["Margen de seguridad", "W", "GausSolar se queda siempre este margen por debajo de la potencia contratada."],
       overload_cut_s: ["Tiempo de corte", "s", "Cuánto tiempo seguido por encima del límite antes de apagar un consumidor."],
       base_load_w: ["Consumo base", "W", "Lo que gasta la casa sin contar los consumidores de GausSolar."],
+      measured_base_from_pct: ["Consumo base medido desde", "%", "Con la batería a este nivel o más, GausSolar mide lo que gasta la casa (media de 5 minutos) y lo usa en lugar del consumo base fijo. 0 = no medirlo. Necesita la batería y la red en el panel de Energía."],
       start_margin: ["Margen de arranque", "×", "Para encender, el excedente debe cubrir la potencia del consumidor multiplicada por este número, además de lo ya encendido."],
     },
     states: {
@@ -161,6 +164,8 @@ const TEXT = {
     noLog: "No log yet: it is written every minute.",
     production: "Production",
     committed: "Committed",
+    baseLoad: "Base load",
+    baseMeasured: "Measured base load",
     battery: "Battery",
     atOnce: "Loads at once",
     grid: "Grid",
@@ -227,6 +232,7 @@ const TEXT = {
       contract_safety_w: ["Safety margin", "W", "GausSolar always stays this far below the contracted power."],
       overload_cut_s: ["Cut time", "s", "How long above the limit, without a break, before a consumer is switched off."],
       base_load_w: ["Base load", "W", "What the house uses, not counting GausSolar's consumers."],
+      measured_base_from_pct: ["Measured base load from", "%", "With the battery at this level or above, GausSolar measures what the house uses (5-minute average) and uses it instead of the fixed base load. 0 = never measure it. Needs the battery and the grid in the Energy dashboard."],
       start_margin: ["Start margin", "×", "To start, the surplus must cover the consumer's power multiplied by this number, on top of what is already on."],
     },
     states: {
@@ -445,7 +451,7 @@ function degrees(value) {
 // The snapshot without the readings that change every few seconds: while
 // this stays the same, only those numbers are written into the page (no
 // redraw, so nothing flickers: the toolbar badge, the row under the mouse).
-const LIVE_KEYS = ["production_w", "committed_power_w", "battery_pct", "grid_w", "circuits"];
+const LIVE_KEYS = ["production_w", "committed_power_w", "base_load_w", "battery_pct", "grid_w", "circuits"];
 const LIVE_CONSUMER_KEYS = ["power_w", "room_temp_c", "internal_temp_c", "target_temp_c", "relay_on", "wanted_on"];
 function shapeOf(data) {
   if (!data) return null;
@@ -647,6 +653,7 @@ class GausSolarPanel extends HTMLElement {
         { class: "stats" },
         stat("production", t.production),
         stat("committed", t.committed),
+        stat("base", data.base_measured ? t.baseMeasured : t.baseLoad),
         stat("battery", t.battery),
         stat("atOnce", t.atOnce),
         data.has_grid ? stat("grid", t.grid) : null,
@@ -809,7 +816,7 @@ class GausSolarPanel extends HTMLElement {
         )
       )
     );
-    box.append(section(t.startup, null, el("div", { class: "fields" }, field("base_load_w", 50), field("start_margin", 0.05))));
+    box.append(section(t.startup, null, el("div", { class: "fields" }, field("base_load_w", 50), field("measured_base_from_pct", 1), field("start_margin", 0.05))));
     box.append(
       section(
         t.contract,
@@ -1268,6 +1275,7 @@ class GausSolarPanel extends HTMLElement {
     return {
       production: watts(data.production_w),
       committed: watts(data.committed_power_w),
+      base: watts(data.base_load_w),
       battery,
       atOnce: data.battery_max_loads == null ? t.noLimit : String(data.battery_max_loads),
       grid:

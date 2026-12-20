@@ -51,9 +51,11 @@ def test_sources_from_the_dashboard():
         "grid_from": "sensor.draw",
         "grid_to": "sensor.feed",
         "battery": "sensor.soc",
+        "battery_power": "sensor.bat_net",
     }
     assert energy.sources_from_prefs([]) == {
-        "production": [], "grid": None, "grid_from": None, "grid_to": None, "battery": None
+        "production": [], "grid": None, "grid_from": None, "grid_to": None, "battery": None,
+        "battery_power": None,
     }
 
 

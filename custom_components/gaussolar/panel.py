@@ -149,6 +149,8 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
         "has_battery": manager.battery_sensor is not None,
         "battery_pct": manager.temperature(manager.battery_sensor),
         "battery_low": engine.battery_low,
+        "base_load_w": engine.base_load_w,
+        "base_measured": engine.base_measured,
         "battery_max_loads": manager.battery_max_loads,
         "has_grid": manager.grid_sensor is not None,
         "grid_w": manager.grid_w(),
