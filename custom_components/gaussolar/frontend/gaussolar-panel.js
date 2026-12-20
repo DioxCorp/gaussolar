@@ -441,8 +441,13 @@ function chip(state, t, label) {
   return node;
 }
 
-function watts(value) {
-  return value == null ? "—" : Math.round(value) + " W";
+// Power: watts below 1000 W, kilowatts above (up to two decimals:
+// 4400 -> "4,4 kW"). Spanish uses a decimal comma.
+function watts(value, t) {
+  if (value == null) return "—";
+  if (Math.abs(value) < 1000) return Math.round(value) + " W";
+  const kw = String(Math.round(value / 10) / 100);
+  return (t === TEXT.es ? kw.replace(".", ",") : kw) + " kW";
 }
 
 // A stat value: a string, or [reading, limit] with the limit drawn smaller.
@@ -1284,15 +1289,15 @@ class GausSolarPanel extends HTMLElement {
       if (data.battery_low) battery += " · " + t.low;
     }
     return {
-      production: watts(data.production_w),
-      committed: watts(data.committed_power_w),
-      base: watts(data.base_load_w),
+      production: watts(data.production_w, t),
+      committed: watts(data.committed_power_w, t),
+      base: watts(data.base_load_w, t),
       battery,
       atOnce: data.battery_max_loads == null ? t.noLimit : String(data.battery_max_loads),
       // [reading, limit]: the limit is drawn smaller, so it fits on one line.
       grid: [
-        data.grid_w == null ? "—" : watts(data.grid_w),
-        (data.contracted_power_w ? " / " + watts(data.contracted_power_w) : "") +
+        data.grid_w == null ? "—" : watts(data.grid_w, t),
+        (data.contracted_power_w ? " / " + watts(data.contracted_power_w, t) : "") +
           (data.over_contract ? " · " + t.overLimit : ""),
       ],
       ...Object.fromEntries(
@@ -1325,7 +1330,7 @@ class GausSolarPanel extends HTMLElement {
         detail.title = text;
       }
       const power = root.querySelector('[data-power="' + CSS.escape(c.id) + '"]');
-      if (power && power.textContent !== watts(c.power_w)) power.textContent = watts(c.power_w);
+      if (power && power.textContent !== watts(c.power_w, t)) power.textContent = watts(c.power_w, t);
     }
   }
 
@@ -1395,7 +1400,7 @@ class GausSolarPanel extends HTMLElement {
       el("div", { class: "countdown", "aria-hidden": "true", "data-countdown": c.id }, this._countdownText(c.id)),
       el("div", { class: "pos" }, String(index + 1)),
       el("div", { class: "who" }, el("div", { class: "name" }, c.name), el("div", { class: "detail", title: detail, "data-detail": c.id }, detail)),
-      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : c.kind === "air_conditioner" ? this._acModeSelect(c, t) : null, this._stateButton(c, t, () => row), el("div", { class: "power", "data-power": c.id }, watts(c.power_w)))
+      el("div", { class: "meta" }, c.can_temper ? this._purposeSelect(c, t) : c.kind === "air_conditioner" ? this._acModeSelect(c, t) : null, this._stateButton(c, t, () => row), el("div", { class: "power", "data-power": c.id }, watts(c.power_w, t)))
     );
     handle.addEventListener("keydown", (ev) => {
       if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
