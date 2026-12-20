@@ -299,6 +299,7 @@ button { font-family: inherit; }
 .stat { padding: 14px 16px; }
 .stat .label { font-size: 12px; color: var(--gs-muted); }
 .stat .value { font-size: 22px; margin-top: 4px; }
+.stat .value .limit { font-size: 14px; color: var(--gs-muted); white-space: nowrap; }
 ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 li { position: relative; padding: 10px 12px 10px 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; transition: background 0.15s; }
 li:hover { background: var(--secondary-background-color, #242424); }
@@ -442,6 +443,16 @@ function chip(state, t, label) {
 
 function watts(value) {
   return value == null ? "—" : Math.round(value) + " W";
+}
+
+// A stat value: a string, or [reading, limit] with the limit drawn smaller.
+function statText(value) {
+  return Array.isArray(value) ? value : [value, ""];
+}
+
+function statParts(value) {
+  const [main, limit] = statText(value);
+  return limit ? [main, el("span", { class: "limit" }, limit)] : [main];
 }
 
 function degrees(value) {
@@ -646,7 +657,7 @@ class GausSolarPanel extends HTMLElement {
     if (this._error) main.append(el("div", { class: "error", role: "alert" }, this._error));
 
     const values = this._statValues(data, t);
-    const stat = (key, label) => el("div", { class: "card stat" }, el("div", { class: "label" }, label), el("div", { class: "value", "data-stat": key }, values[key]));
+    const stat = (key, label) => el("div", { class: "card stat" }, el("div", { class: "label" }, label), el("div", { class: "value", "data-stat": key }, ...statParts(values[key])));
     main.append(
       el(
         "div",
@@ -1278,15 +1289,19 @@ class GausSolarPanel extends HTMLElement {
       base: watts(data.base_load_w),
       battery,
       atOnce: data.battery_max_loads == null ? t.noLimit : String(data.battery_max_loads),
-      grid:
-        (data.grid_w == null ? "—" : watts(data.grid_w)) +
+      // [reading, limit]: the limit is drawn smaller, so it fits on one line.
+      grid: [
+        data.grid_w == null ? "—" : watts(data.grid_w),
         (data.contracted_power_w ? " / " + watts(data.contracted_power_w) : "") +
-        (data.over_contract ? " · " + t.overLimit : ""),
+          (data.over_contract ? " · " + t.overLimit : ""),
+      ],
       ...Object.fromEntries(
         (data.circuits || []).map((c) => [
           "circuit:" + c.id,
-          (c.current_a == null ? "—" : c.current_a.toFixed(1).replace(".", t === TEXT.es ? "," : ".")) +
+          [
+            c.current_a == null ? "—" : c.current_a.toFixed(1).replace(".", t === TEXT.es ? "," : "."),
             " / " + c.limit_a + " A" + (c.over ? " · " + t.overLimit : ""),
+          ],
         ])
       ),
     };
@@ -1299,7 +1314,8 @@ class GausSolarPanel extends HTMLElement {
     const root = this.shadowRoot;
     const values = this._statValues(this._data, t);
     for (const node of root.querySelectorAll("[data-stat]")) {
-      if (node.textContent !== values[node.dataset.stat]) node.textContent = values[node.dataset.stat];
+      const [main, limit] = statText(values[node.dataset.stat]);
+      if (node.textContent !== main + limit) node.replaceChildren(...statParts(values[node.dataset.stat]));
     }
     for (const c of this._data.consumers) {
       const detail = root.querySelector('[data-detail="' + CSS.escape(c.id) + '"]');
