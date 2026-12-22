@@ -181,6 +181,22 @@ async def test_no_meter_gets_an_estimate(hass, hass_storage, freezer, relays):
     assert float(hass.states.get(entity).state) == pytest.approx(0.8, abs=0.05)
 
 
+async def test_the_estimate_is_kept_up_to_the_reload(hass, hass_storage, freezer, relays):
+    energy_prefs(hass_storage, [])
+    sub = consumer("rad1", "Radiador 1")
+    del sub["data"][CONF_POWER_SENSOR]
+    entry = await setup(hass, sub)
+    entity = "sensor.radiador_1_estimated_energy"
+    hass.states.async_set("sensor.pv", "3000", W)
+    await advance(hass, freezer, 10.5)
+    assert hass.states.get("switch.rad1").state == "on"
+    # 33 minutes on: the last 3 since the 5-minute update.
+    await advance(hass, freezer, 33)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert float(hass.states.get(entity).state) == pytest.approx(1.6 * 33 / 60, abs=0.02)
+
+
 async def test_shared_meter_gets_an_estimate(hass, hass_storage, relays):
     meter(hass)
     energy_prefs(hass_storage, [])

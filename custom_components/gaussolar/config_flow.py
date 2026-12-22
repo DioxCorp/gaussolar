@@ -839,6 +839,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             or not meter
             or switch in self._used_by_others(CONF_SWITCH)
             or self.hass.states.get(switch) is None
+            or self.hass.states.get(meter) is None
         ):
             self._pending_errors = {"base": "measure_not_possible"}
             return await self.async_step_appliance()
@@ -1067,12 +1068,17 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 machines.setdefault(sub.data.get(CONF_POWER_SENSOR) or "", []).append(sub.title)
         return machines
 
-    def _machine_unit(self, meter: str) -> dict[str, Any]:
+    def _machine_unit(self, meter: str) -> dict[str, Any] | None:
+        """An indoor unit of the outdoor unit with this meter (None: gone,
+        deleted while the form was open)."""
         return next(
-            sub.data
-            for sub in self._other_consumers()
-            if sub.data.get(CONF_AC_SYSTEM) == AC_MULTISPLIT
-            and (sub.data.get(CONF_POWER_SENSOR) or "") == meter
+            (
+                sub.data
+                for sub in self._other_consumers()
+                if sub.data.get(CONF_AC_SYSTEM) == AC_MULTISPLIT
+                and (sub.data.get(CONF_POWER_SENSOR) or "") == meter
+            ),
+            None,
         )
 
     async def _energy_devices(self) -> list[dict[str, Any]]:
@@ -1101,6 +1107,11 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 return await self.async_step_ac_meter()
             meter = choice.removeprefix("m:")
             unit = self._machine_unit(meter)
+            if unit is None:
+                # That outdoor unit is gone: ask again with what is left.
+                if not machines:
+                    return await self.async_step_ac_meter()
+                return await self.async_step_ac_machine()
             for key in (CONF_POWER_SENSOR, CONF_CIRCUIT, CONF_ENERGY_PARENT):
                 if unit.get(key):
                     self._data[key] = unit[key]
