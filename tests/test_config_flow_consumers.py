@@ -693,6 +693,28 @@ async def test_multisplit_outdoor_unit_is_set_up_once(hass, entry, devices):
     assert saved["Split B"][CONF_AC_SYSTEM] == "multisplit"
 
 
+async def test_an_outdoor_unit_deleted_while_choosing_it(hass, entry, devices):
+    meter = "sensor.shelly_clamp"
+    hass.states.async_set(meter, "40", {"device_class": "power", "unit_of_measurement": "W"})
+    result = await start(hass, entry, "air_conditioner", "Split A", add_ac_device(hass, "split_a"))
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "climate.split_a", CONF_AC_SYSTEM: "multisplit", CONF_NOMINAL_POWER_W: 1200},
+    )
+    result = await step(hass, result, {"other_meter": meter})
+    result = await start(hass, entry, "air_conditioner", "Split B", add_ac_device(hass, "split_b"))
+    result = await step(
+        hass, result,
+        {CONF_SWITCH: "climate.split_b", CONF_AC_SYSTEM: "multisplit", CONF_NOMINAL_POWER_W: 1200},
+    )
+    assert result["step_id"] == "ac_machine"
+    # Split A is deleted while the form is open: no crash, its meter is asked.
+    split_a = next(s for s in entry.subentries.values() if s.title == "Split A")
+    hass.config_entries.async_remove_subentry(entry, split_a.subentry_id)
+    result = await step(hass, result, {"ac_machine": f"m:{meter}"})
+    assert result["step_id"] == "ac_meter"
+
+
 async def test_a_meter_of_another_outdoor_unit_is_refused(hass, entry, devices):
     for name, system in (("Split A", "single"), ("Split B", "single")):
         key = name.lower().replace(" ", "_")

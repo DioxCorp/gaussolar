@@ -151,11 +151,16 @@ class ConsumerEnergySensor(ConsumerEntity, RestoreSensor):
             async_track_time_interval(self.hass, self._tick, ENERGY_UPDATE)
         )
 
+    def _running_kwh(self, now: datetime) -> float:
+        """Energy since the last accumulation (relay on)."""
+        if not self._on or self._since is None:
+            return 0.0
+        hours = (now - self._since).total_seconds() / 3600
+        return self.consumer.expected_power_w * hours / 1000
+
     def _accumulate(self) -> None:
         now = dt_util.utcnow()
-        if self._on and self._since is not None:
-            hours = (now - self._since).total_seconds() / 3600
-            self._total_kwh += self.consumer.expected_power_w * hours / 1000
+        self._total_kwh += self._running_kwh(now)
         self._since = now
 
     @callback
@@ -173,9 +178,8 @@ class ConsumerEnergySensor(ConsumerEntity, RestoreSensor):
             self._accumulate()
             self.async_write_ha_state()
 
-    async def async_will_remove_from_hass(self) -> None:
-        self._accumulate()
-
     @property
     def native_value(self) -> float:
-        return round(self._total_kwh, 4)
+        # Includes the stretch running now: Home Assistant saves this value
+        # for the restart before the entity is told it is going away.
+        return round(self._total_kwh + self._running_kwh(dt_util.utcnow()), 4)
