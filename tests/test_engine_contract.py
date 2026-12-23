@@ -107,9 +107,54 @@ def test_forced_loads_are_cut_after_automatic_ones_and_air_conditioners_last():
         off("radiator_1"),
         off("ac"),
     ]
-    # A cut Forced load goes back to Automatic.
-    assert e.mode("radiator_1") is Mode.AUTO
-    assert e.mode("ac") is Mode.AUTO
+    # Cut Forced loads stay Forced, paused until there is room again.
+    assert e.mode("radiator_1") is Mode.FORCED
+    assert e.mode("ac") is Mode.FORCED
+    assert e.paused_load_ids == {"radiator_1", "ac"}
+
+
+def test_a_cut_forced_load_comes_back_when_there_is_room():
+    e = engine(RAD1, RAD2)
+    e.set_mode("radiator_1", Mode.FORCED)
+    run(e, T0, T0 + s(30), grid=1000)
+    assert e.relays_on == {"radiator_1"}
+    # A cooking plate starts: 20 s above the limit.
+    seen = run(e, T0 + m(1), T0 + m(1) + s(20), grid=6000, step=5)
+    assert seen == [(T0 + m(1) + s(10), [off("radiator_1")])]
+    assert e.paused_load_ids == {"radiator_1"}
+    # The grid needs room for it (1000 + 1.25 x 1600 <= 5750 - 300) for 2 min.
+    later = T0 + m(1) + s(25)
+    assert run(e, later, later + m(1.9), grid=1000) == []
+    assert run(e, later + m(2), later + m(2), grid=1000) == [(later + m(2), [on("radiator_1")])]
+    assert e.paused_load_ids == frozenset()
+    assert e.relays_on == {"radiator_1"}
+
+
+def test_a_paused_load_waits_while_there_is_no_room():
+    e = engine(RAD1, RAD2)
+    e.set_mode("radiator_1", Mode.FORCED)
+    run(e, T0, T0 + s(30), grid=1000)
+    run(e, T0 + m(1), T0 + m(1) + s(10), grid=6000, step=5)
+    # 4000 + 2000 > 5450: no room, it stays paused (and nothing else starts).
+    assert run(e, T0 + m(2), T0 + m(20), grid=4000) == []
+    assert e.paused_load_ids == {"radiator_1"}
+    # Back to Automatic by the user: no longer paused.
+    e.set_mode("radiator_1", Mode.AUTO)
+    assert e.paused_load_ids == frozenset()
+
+
+def test_paused_loads_come_back_one_at_a_time_by_priority():
+    e = engine(RAD1, RAD2)
+    e.set_mode("radiator_1", Mode.FORCED)
+    e.set_mode("radiator_2", Mode.FORCED)
+    run(e, T0, T0 + s(30), grid=1000)
+    run(e, T0 + m(1), T0 + m(1) + s(20), grid=7000, step=10)
+    assert e.paused_load_ids == {"radiator_1", "radiator_2"}
+    seen = run(e, T0 + m(2), T0 + m(8), grid=1000)
+    assert seen == [
+        (T0 + m(4), [on("radiator_1")]),
+        (T0 + m(6) + s(10), [on("radiator_2")]),
+    ]
 
 
 def test_next_check_wakes_at_the_end_of_the_overload_delay():

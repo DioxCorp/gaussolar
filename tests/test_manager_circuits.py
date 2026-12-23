@@ -111,7 +111,7 @@ async def test_above_the_limit_its_consumer_is_cut(hass, freezer, relays):
     await advance(hass, freezer, 0.5)
     assert state(hass, "switch.rad2") == "off"
     assert state(hass, "switch.rad1") == "on"
-    assert manager.mode_of(rad2) is Mode.AUTO
+    assert manager.mode_of(rad2) is Mode.FORCED
 
 
 async def test_a_current_sensor_is_read_in_amperes(hass, relays):

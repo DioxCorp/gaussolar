@@ -95,7 +95,8 @@ def test_above_the_limit_one_load_of_the_circuit_is_cut_every_delay():
         (T0 + s(20), [off("radiator_3")]),
         (T0 + s(30), [off("radiator_2")]),
     ]
-    assert e.mode("radiator_3") is Mode.AUTO
+    assert e.mode("radiator_3") is Mode.FORCED
+    assert "radiator_3" in e.paused_load_ids
     assert e.mode("radiator_1") is Mode.FORCED
     assert e.circuit_over("upstairs")
 
