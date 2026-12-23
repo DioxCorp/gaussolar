@@ -70,7 +70,14 @@ async def test_over_the_limit_a_forced_load_is_cut(hass, freezer, relays):
     assert state(hass, "switch.rad1") == "on"
     await advance(hass, freezer, 0.5)
     assert state(hass, "switch.rad1") == "off"
-    assert manager.mode_of(rad1) is Mode.AUTO
+    assert manager.mode_of(rad1) is Mode.FORCED
+    # The grid has room again: back on after 2 minutes, still Forced.
+    hass.states.async_set("sensor.grid", "1000", W)
+    await advance(hass, freezer, 1.5)
+    assert state(hass, "switch.rad1") == "off"
+    await advance(hass, freezer, 1)
+    assert state(hass, "switch.rad1") == "on"
+    assert manager.mode_of(rad1) is Mode.FORCED
 
 
 async def test_without_a_grid_meter_the_limit_is_ignored(hass, freezer, relays):

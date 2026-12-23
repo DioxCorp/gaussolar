@@ -53,6 +53,9 @@ DEFAULT_LOAD_READING_TOLERANCE = timedelta(minutes=1)
 # draw may stay above it before the last load is cut (then one per delay).
 DEFAULT_CONTRACT_SAFETY_W = 300.0
 DEFAULT_OVERLOAD_DELAY = timedelta(seconds=10)
+# A Forced load cut for an overload waits paused; it comes back once the
+# grid (and its circuits) have room for it this long.
+DEFAULT_OVERLOAD_RESUME_DELAY = timedelta(minutes=2)
 # A fallback reset (fixed time) never comes sooner than this after the last
 # reset, so an external reset time (e.g. midnight) and the fixed one (06:00)
 # never make two resets in one day.
@@ -144,6 +147,7 @@ class GlobalConfig:
     contracted_power_w: float | None = None
     contract_safety_w: float = DEFAULT_CONTRACT_SAFETY_W
     overload_delay: timedelta = DEFAULT_OVERLOAD_DELAY
+    overload_resume_delay: timedelta = DEFAULT_OVERLOAD_RESUME_DELAY
     cutoff_grace: timedelta = DEFAULT_CUTOFF_GRACE
     cutoff_hold: timedelta = DEFAULT_CUTOFF_HOLD
     load_reading_tolerance: timedelta = DEFAULT_LOAD_READING_TOLERANCE
@@ -172,6 +176,7 @@ class GlobalConfig:
             "cutoff_hold",
             "load_reading_tolerance",
             "overload_delay",
+            "overload_resume_delay",
         ):
             if getattr(self, name) < timedelta(0):
                 raise ValueError(f"{name} must not be negative")
@@ -464,6 +469,10 @@ class Engine:
         self._circuits: dict[str, CircuitConfig] = {}
         self._circuit_readings: dict[str, CircuitReading] = {}
         self._circuit_over_since: dict[str, datetime] = {}
+        # Forced loads cut for an overload (contracted power or a circuit):
+        # still Forced, OFF until there is room again. Value: since when it
+        # fits (None: it does not fit now).
+        self._paused: dict[str, datetime | None] = {}
 
     # -- read-only views ---------------------------------------------------
 
@@ -495,8 +504,14 @@ class Engine:
             is ForcedTemperPhase.HEATING
             and load_id not in self._no_reading
             and not (self._peak and self._by_id[load_id].compressor is None)
+            and load_id not in self._paused
         }
         return frozenset(self._on) | forced
+
+    @property
+    def paused_load_ids(self) -> frozenset[str]:
+        """Forced loads cut for an overload, waiting for room to come back."""
+        return frozenset(self._paused)
 
     def forced_temper_phase(self, load_id: str) -> ForcedTemperPhase | None:
         """Heat/rest phase of a Forced + Templar load (None otherwise)."""
@@ -943,6 +958,7 @@ class Engine:
         self._below_since.pop(load_id, None)
         self._past_grace.discard(load_id)
         self._forced_idle.discard(load_id)
+        self._paused.pop(load_id, None)
         # A manual mode overrides the automatic bookkeeping of the load.
         self._discharged.discard(load_id)
         self._no_reading.discard(load_id)
@@ -1111,6 +1127,9 @@ class Engine:
             command = self._check_circuits(now)
         if command is not None:
             return [command]
+        commands = self._check_resume(now)
+        if commands:
+            return commands
         commands = self._check_loads(now, readings)
         if commands:
             return commands
@@ -1270,13 +1289,55 @@ class Engine:
         return self._cut(victim)
 
     def _cut(self, victim: str) -> Command | None:
-        """Switch one load off for an overload: back to Automatic, WAITING."""
+        """Switch one load off for an overload. Automatic: back to WAITING.
+        Forced: stays Forced, paused until there is room again."""
         if victim in self._on:
             command = self._turn_off(victim)
             self._reset_start_timer()
             return command
-        commands = self.set_mode(victim, Mode.AUTO)
-        return commands[0] if commands else None
+        self._paused[victim] = None
+        self._forced_idle.discard(victim)
+        return Command(victim, Action.TURN_OFF)
+
+    def _check_resume(self, now: datetime) -> list[Command]:
+        """A paused Forced load comes back, highest priority first, once the
+        grid and its circuits have room for it (start margin included) for
+        ``overload_resume_delay``. One at a time; never during an overload
+        or, for a non-air conditioner, during a price peak."""
+        if not self._paused:
+            return []
+        if self._overload_since is not None or self._circuit_over_since:
+            for load_id in self._paused:
+                self._paused[load_id] = None
+            return []
+        for load in self._loads:
+            load_id = load.load_id
+            if load_id not in self._paused:
+                continue
+            if (self._peak and load.compressor is None) or not (
+                self._fits_contract(load) and self._fits_circuits(load)
+            ):
+                self._paused[load_id] = None
+                continue
+            since = self._paused[load_id]
+            if since is None:
+                self._paused[load_id] = now
+                continue
+            if now - since < self._config.overload_resume_delay:
+                continue
+            before = self.relays_on
+            del self._paused[load_id]
+            # Back from the pause: a fresh start for its own checks.
+            if load_id in self._forced_temper:
+                self._forced_temper[load_id] = ForcedTemperPhase.FRESH
+            self._forced_heat_since.pop(load_id, None)
+            self._below_since.pop(load_id, None)
+            self._past_grace.discard(load_id)
+            # The next one waits again with this load back on.
+            for other in self._paused:
+                self._paused[other] = None
+            return [Command(i, Action.TURN_ON) for i in sorted(self.relays_on - before)]
+        return []
 
     # -- circuits ----------------------------------------------------------------
 
@@ -1410,6 +1471,8 @@ class Engine:
                 and self._modes.get(load_id) is Mode.FORCED
             ):
                 continue  # paused for the price peak
+            if load_id in self._paused:
+                continue  # paused for an overload
             if load_id in self._forced_temper:
                 command = self._check_forced_temper(now, load, readings.get(load_id))
                 if command is not None:
@@ -1589,7 +1652,8 @@ class Engine:
         one of its own readings is invalid. With low battery nothing starts
         once the limit is reached, and the count only runs while it is not.
         """
-        candidate = None if self._peak else self.next_candidate()
+        # While a Forced load waits to come back, nothing new starts.
+        candidate = None if self._peak or self._paused else self.next_candidate()
         if candidate is None or (
             self._battery_max_loads is not None
             and len(self.slot_load_ids) >= self._battery_max_loads
