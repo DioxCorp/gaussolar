@@ -940,7 +940,8 @@ class Engine:
                 self._forced_temper[load_id] = ForcedTemperPhase.HEATING
         now_on = load_id in self.relays_on
         if now_on and not was_on:
-            return [Command(load_id, Action.TURN_ON)]
+            # A Forced load that does not fit waits, as in set_mode.
+            return self._hold_forced([Command(load_id, Action.TURN_ON)])
         if was_on and not now_on:
             return [Command(load_id, Action.TURN_OFF)]
         return []

@@ -73,3 +73,20 @@ def test_without_a_grid_reading_a_forced_load_is_not_held_back():
     e = engine()
     e.evaluate(T0, 0, readings(), grid_w=None)
     assert e.set_mode("radiator_c", Mode.FORCED) == [on("radiator_c")]
+
+
+def test_changing_the_purpose_of_a_waiting_forced_load_keeps_it_waiting():
+    e = engine()
+    e.evaluate(T0, 0, readings(), grid_w=3000)
+    e.set_mode("radiator_t", Mode.FORCED)
+    e.evaluate(T0 + m(1), 0, readings(), grid_w=3000)
+    assert e.paused_load_ids == {"radiator_t"}
+    # Templar to Charge: still no room (3000 + 1800 > 4100), so it keeps waiting.
+    assert e.set_purpose("radiator_t", Purpose.CHARGE) == []
+    assert e.paused_load_ids == {"radiator_t"}
+    assert e.mode("radiator_t") is Mode.FORCED
+    assert "radiator_t" not in e.relays_on
+    # With room, it switches on after the usual wait.
+    later = T0 + m(5)
+    assert e.evaluate(later, 0, readings(), grid_w=1000) == []
+    assert e.evaluate(later + m(2), 0, readings(), grid_w=1000) == [on("radiator_t")]
