@@ -25,7 +25,7 @@
 
 Solar surplus load manager for Home Assistant: storage heaters, simple radiators, water heaters and air conditioners, switched on and off by PV production, base consumption, battery state of charge and a priority order.
 
-> **Status: 0.6.0 (stable).** A new installation starts **Stopped**: it touches no relay until you switch it to Automatic.
+> **Status: 0.6.1 (stable).** A new installation starts **Stopped**: it touches no relay until you switch it to Automatic.
 
 **Stable and beta versions.** Stable versions (`0.5.0`, `0.5.1`…) are normal GitHub releases: the Marketplace offers them to everyone. Betas of the next version (`0.6.0b1`, `0.6.0b2`…) are published as GitHub *pre-releases*, so you only get them if you turn on beta versions for GausSolar in the Marketplace (its page, ⋮ menu). Betas bring new features first and may still change.
 
@@ -73,7 +73,7 @@ The GausSolar panel at a sunny midday (example data): priority list, live readin
 
 [![Open your Home Assistant instance and open this repository in the Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=DioxCorp&repository=gaussolar&category=integration)
 
-1. Click the button above, or in Settings → Marketplace → ⋮ → **Custom repositories** add `https://github.com/DioxCorp/gaussolar` as type **Integration**.
+1. Click the button above, or search for **GausSolar** in Settings → Marketplace (it is in the default list; no custom repository needed).
 2. Download **GausSolar** from its Marketplace page.
 3. Restart Home Assistant.
 4. Settings → Devices & services → **Add integration** → GausSolar, or this button:
