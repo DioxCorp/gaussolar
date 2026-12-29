@@ -57,6 +57,7 @@ from .const import (
     MAX_CIRCUIT_A,
     SUBENTRY_CIRCUIT,
     CONF_CUTOFF_PCT,
+    CONF_ENERGY_DASHBOARD,
     CONF_ENERGY_PARENT,
     CONF_MEASURE,
     CONF_DEVICE,
@@ -120,6 +121,7 @@ SOURCES: dict[Any, Any] = {
             mode=selector.NumberSelectorMode.BOX,
         )
     ),
+    vol.Optional(CONF_ENERGY_DASHBOARD, default=True): selector.BooleanSelector(),
 }
 SETUP_SCHEMA = vol.Schema(SOURCES)
 # Reconfigure: the same, and the price-based control source (set up on its
@@ -266,7 +268,10 @@ def _validate(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]
 
 
 def _clean(user_input: dict[str, Any], sources: dict[str, Any]) -> dict[str, Any]:
-    data: dict[str, Any] = {CONF_BASE_LOAD_W: float(user_input[CONF_BASE_LOAD_W])}
+    data: dict[str, Any] = {
+        CONF_BASE_LOAD_W: float(user_input[CONF_BASE_LOAD_W]),
+        CONF_ENERGY_DASHBOARD: bool(user_input.get(CONF_ENERGY_DASHBOARD, True)),
+    }
     if _same_as_energy(user_input, sources):
         data[CONF_USE_ENERGY] = True
     else:
@@ -352,6 +357,7 @@ class GausSolarConfigFlow(ConfigFlow, domain=DOMAIN):
         suggested = user_input
         if suggested is None:
             suggested = dict(entry.data)
+            suggested.setdefault(CONF_ENERGY_DASHBOARD, True)
             if entry.data.get(CONF_USE_ENERGY):
                 suggested.update(_from_energy(sources))
             elif not entry.data.get(CONF_GRID_SENSOR):
@@ -488,10 +494,11 @@ _AC_WORDS = {"split", "aire", "aires", "ac", "aa", "clima", "climatizacion", "hv
 #
 # The form only asks how an appliance is wired, starting from its Home
 # Assistant device:
-#   1. type, name, area and device, and whether to measure its power now
-#      (with the device's relay and meter);
-#   2. relay, meter and nominal power (prefilled from the device, and the
-#      power from the measurement, rounded up to the next 100 W);
+#   1. type, name, area and device;
+#   2. relay, meter and nominal power (prefilled from the device), and
+#      whether to measure the power now: only with the relay and meter the
+#      user confirmed here; the form then comes back with the measured power
+#      rounded up to the next 100 W;
 #   3. storage heaters: internal probe, chosen among the device's probes,
 #      shown with their current reading;
 #   4. storage heaters: room probe (any temperature sensor that is not an
@@ -613,7 +620,6 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            measure = user_input.pop(CONF_MEASURE, False)
             name = user_input.get(CONF_NAME, "").strip()
             if not name:
                 errors[CONF_NAME] = "name_required"
@@ -638,8 +644,6 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                     # Not measured: an air conditioner takes minutes to reach
                     # its real power.
                     return await self.async_step_appliance_ac()
-                if measure:
-                    return await self._start_measure()
                 return await self.async_step_appliance()
         schema = vol.Schema(
             {
@@ -660,7 +664,6 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                         ]
                     )
                 ),
-                vol.Optional(CONF_MEASURE, default=False): selector.BooleanSelector(),
             }
         )
         return self.async_show_form(
@@ -727,6 +730,8 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             self._ignore_input = False
             user_input = None
         if user_input is not None:
+            user_input = dict(user_input)
+            measure = bool(user_input.pop(CONF_MEASURE, False))
             switch = user_input[CONF_SWITCH]
             if self.hass.states.get(switch) is None and (
                 er.async_get(self.hass).async_get(switch) is None
@@ -743,8 +748,19 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 )
                 if error:
                     errors[CONF_POWER_SENSOR] = error
+            if measure and not errors:
+                # Measured only now, with the relay and meter the user chose.
+                if not meter or self.hass.states.get(meter) is None:
+                    errors[CONF_POWER_SENSOR] = "measure_needs_meter"
+                elif self.hass.states.get(switch) is None:
+                    errors[CONF_SWITCH] = "measure_not_possible"
+                else:
+                    self._appliance_input = user_input
+                    return await self.async_step_measure()
             power = float(user_input.get(CONF_NOMINAL_POWER_W) or 0)
-            if CONF_NOMINAL_POWER_W not in user_input:
+            if measure:
+                pass  # the errors above are shown; the power is not due yet
+            elif CONF_NOMINAL_POWER_W not in user_input:
                 errors[CONF_NOMINAL_POWER_W] = "nominal_power_required"
             elif power < MIN_NOMINAL_POWER_W:
                 errors[CONF_NOMINAL_POWER_W] = "nominal_power_too_low"
@@ -799,20 +815,22 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                     domain="sensor", device_class=SensorDeviceClass.POWER
                 )
             )
-        schema = vol.Schema(
-            {
-                **fields,
-                vol.Optional(CONF_NOMINAL_POWER_W): selector.NumberSelector(
-                    selector.NumberSelectorConfig(
-                        min=0,
-                        max=MAX_NOMINAL_POWER_W,
-                        step=1,
-                        unit_of_measurement="W",
-                        mode=selector.NumberSelectorMode.BOX,
-                    )
-                ),
-            }
+        fields[vol.Optional(CONF_NOMINAL_POWER_W)] = selector.NumberSelector(
+            selector.NumberSelectorConfig(
+                min=0,
+                max=MAX_NOMINAL_POWER_W,
+                step=1,
+                unit_of_measurement="W",
+                mode=selector.NumberSelectorMode.BOX,
+            )
         )
+        if not self._is_ac:
+            # Not offered for an air conditioner: it takes minutes to reach
+            # its real power.
+            fields[vol.Optional(CONF_MEASURE, default=False)] = (
+                selector.BooleanSelector()
+            )
+        schema = vol.Schema(fields)
         placeholders = {"name": self._data[CONF_NAME]}
         if step_id == "appliance_measured":
             placeholders["watts"] = str(round(self._measured or 0))
@@ -827,24 +845,7 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             description_placeholders=placeholders,
         )
 
-    # -- measuring the real power (optional, asked for in step 1) -----------
-
-    async def _start_measure(self) -> SubentryFlowResult:
-        """Measure with the relay and meter step 2 would propose."""
-        suggested = dict(self._appliance_suggestions())
-        switch = suggested.get(CONF_SWITCH)
-        meter = suggested.get(CONF_POWER_SENSOR)
-        if (
-            not switch
-            or not meter
-            or switch in self._used_by_others(CONF_SWITCH)
-            or self.hass.states.get(switch) is None
-            or self.hass.states.get(meter) is None
-        ):
-            self._pending_errors = {"base": "measure_not_possible"}
-            return await self.async_step_appliance()
-        self._appliance_input = suggested
-        return await self.async_step_measure()
+    # -- measuring the real power (optional, asked for in step 2) -----------
 
     def _manager(self):
         entry = self._get_entry()
@@ -1268,7 +1269,6 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
                 self._data.pop(CONF_CIRCUIT, None)
             else:
                 self._data[CONF_CIRCUIT] = circuit.subentry_id
-            await self._set_energy_parent(circuit)
             return self._finish()
         language = "es" if self.hass.config.language.startswith("es") else "en"
         options = [
@@ -1296,25 +1296,6 @@ class ConsumerSubentryFlow(ConfigSubentryFlow):
             data_schema=schema,
             description_placeholders={"name": self._data[CONF_NAME]},
         )
-
-    async def _set_energy_parent(self, circuit: ConfigSubentry | None) -> None:
-        """Put the consumer's meter inside its circuit's in the dashboard,
-        if both are there (never fails the form)."""
-        meter = self._data.get(CONF_POWER_SENSOR)
-        if not meter:
-            return
-        try:
-            counter_entry = find_counter(self.hass, meter)
-            counter = counter_entry.entity_id if counter_entry else None
-            parent = None
-            if circuit is not None:
-                parent_entry = find_counter(self.hass, circuit.data[CONF_CIRCUIT_SENSOR])
-                parent = parent_entry.entity_id if parent_entry else None
-                if parent is None:
-                    return
-            await energy.async_set_parent(self.hass, meter, counter, parent)
-        except Exception:  # noqa: BLE001 - not an API meant for integrations
-            return
 
     # -- finish -----------------------------------------------------------
 

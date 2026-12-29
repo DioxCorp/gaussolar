@@ -10,7 +10,8 @@
           "base_load_w": "Consumo base",
           "grid_sensor": "Medidor de red: potencia tomada (opcional)",
           "grid_export_sensor": "Medidor de red: potencia vertida (opcional)",
-          "weather_entity": "Previsión del tiempo (opcional)"
+          "weather_entity": "Previsión del tiempo (opcional)",
+          "energy_dashboard": "Añadir los consumidores al panel de Energía"
         },
         "data_description": {
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
@@ -18,7 +19,8 @@
           "base_load_w": "Consumo fijo de la casa que GausSolar no gestiona, en W.",
           "grid_sensor": "La potencia que entra de la red (el contador general), en W o kW. Si tu medidor da una sola potencia, positiva al tomar y negativa al verter, ponla aquí y deja vacío el campo siguiente. Hace falta para la potencia contratada: GausSolar no enciende nada que no quepa y corta en segundos si se pasa.",
           "grid_export_sensor": "Si tu medidor da por separado la potencia que se toma y la que se vierte (por ejemplo, dos sensores positivos de un SMA Home Manager), pon aquí la vertida: GausSolar resta una de otra.",
-          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo se prevé nublado, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado, para no tener que forzarlos cada día sin sol."
+          "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo se prevé nublado, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado, para no tener que forzarlos cada día sin sol.",
+          "energy_dashboard": "GausSolar añade cada consumidor (y cada circuito) al panel de Energía como dispositivo individual, con el contador de energía de su medidor o con una estimación. Solo toca las entradas que añade él; las que hayas puesto tú no se cambian. Si lo desmarcas, quita las que añadió."
         }
       },
       "reconfigure": {
@@ -33,7 +35,8 @@
           "weather_entity": "Previsión del tiempo (opcional)",
           "cheap_grid_entity": "Cargas con red barata (opcional)",
           "stop_loads_entity": "Parar cargas (opcional)",
-          "cycle_reset_entity": "Próximo reinicio de ciclo (opcional)"
+          "cycle_reset_entity": "Próximo reinicio de ciclo (opcional)",
+          "energy_dashboard": "Añadir los consumidores al panel de Energía"
         },
         "data_description": {
           "production_sensors": "Uno o varios sensores de potencia (W o kW). Si hay varios, se suman. Si alguno no está disponible, la producción cuenta como no disponible, nunca como cero.",
@@ -44,7 +47,8 @@
           "weather_entity": "Una entidad de tiempo (weather) con previsión por días. Si el día del reinicio de ciclo se prevé nublado, con lluvia, nieve o niebla, en el reinicio de ciclo los consumidores que forzaste siguen en Forzado, para no tener que forzarlos cada día sin sol.",
           "cheap_grid_entity": "Un sensor binario de una fuente de control por precio. Encendido: GausSolar puede encender con la red los acumuladores en Carga y las cargas resistivas en Automático, por orden de prioridad y sin pasar de la potencia contratada (hace falta el medidor de red). Al apagarse, apaga lo que el sol no cubra. No disponible = apagado.",
           "stop_loads_entity": "Un sensor binario de una fuente de control por precio. Encendido (precio de pico): GausSolar apaga todo salvo los aires acondicionados, también lo forzado, y no enciende nada; al acabar, lo forzado vuelve a encenderse. No disponible = apagado.",
-          "cycle_reset_entity": "Un sensor de fecha y hora. GausSolar hace el reinicio de ciclo a esa hora en vez de a las 06:00. Sin valor válido, vuelve a las 06:00."
+          "cycle_reset_entity": "Un sensor de fecha y hora. GausSolar hace el reinicio de ciclo a esa hora en vez de a las 06:00. Sin valor válido, vuelve a las 06:00.",
+          "energy_dashboard": "GausSolar añade cada consumidor (y cada circuito) al panel de Energía como dispositivo individual, con el contador de energía de su medidor o con una estimación. Solo toca las entradas que añade él; las que hayas puesto tú no se cambian. Si lo desmarcas, quita las que añadió."
         }
       },
       "contract": {
@@ -85,15 +89,13 @@
             "kind": "¿Qué quieres dar de alta?",
             "name": "Nombre",
             "area": "Zona (opcional)",
-            "device_id": "Aparato",
-            "measure": "Medir la potencia ahora"
+            "device_id": "Aparato"
           },
           "data_description": {
             "kind": "Carga resistiva: termo o radiador que solo se enciende, se apaga y se mide. Acumulador: radiador de acumulación, que puede tener sonda interna para templarlo. Aire acondicionado: un split que GausSolar enciende y apaga a través de su propio termostato de Home Assistant (en Frío o Calor, según elijas en el panel), sin tocar su consigna ni su ventilador.",
             "name": "Por ejemplo, «Radiador 3».",
             "area": "Para ordenar y agrupar en el panel.",
-            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly o el módulo wifi del aire. En el paso siguiente se proponen su relé (o su termostato) y su medidor.",
-            "measure": "Enciende unos 20 segundos el relé del aparato, mide su consumo real y en el paso siguiente propone la potencia nominal, redondeada al alza a la centena (1532 W → 1600 W). Después deja el relé como estaba. Hace falta que el aparato tenga medidor de consumo."
+            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly o el módulo wifi del aire. En el paso siguiente se proponen su relé (o su termostato) y su medidor, y se puede medir su potencia."
           }
         },
         "reconfigure": {
@@ -103,15 +105,13 @@
             "kind": "¿Qué quieres dar de alta?",
             "name": "Nombre",
             "area": "Zona (opcional)",
-            "device_id": "Aparato",
-            "measure": "Medir la potencia ahora"
+            "device_id": "Aparato"
           },
           "data_description": {
             "kind": "Carga resistiva: termo o radiador que solo se enciende, se apaga y se mide. Acumulador: radiador de acumulación, que puede tener sonda interna para templarlo. Aire acondicionado: un split que GausSolar enciende y apaga a través de su propio termostato de Home Assistant (en Frío o Calor, según elijas en el panel), sin tocar su consigna ni su ventilador.",
             "name": "Por ejemplo, «Radiador 3».",
             "area": "Para ordenar y agrupar en el panel.",
-            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly o el módulo wifi del aire. En el paso siguiente se proponen su relé (o su termostato) y su medidor.",
-            "measure": "Enciende unos 20 segundos el relé del aparato, mide su consumo real y en el paso siguiente propone la potencia nominal, redondeada al alza a la centena (1532 W → 1600 W). Después deja el relé como estaba. Hace falta que el aparato tenga medidor de consumo."
+            "device_id": "El dispositivo de Home Assistant que lo controla, por ejemplo su Shelly o el módulo wifi del aire. En el paso siguiente se proponen su relé (o su termostato) y su medidor, y se puede medir su potencia."
           }
         },
         "appliance": {
@@ -120,12 +120,14 @@
           "data": {
             "switch": "Qué lo enciende (relé)",
             "power_sensor": "Medidor de consumo",
-            "nominal_power_w": "Potencia nominal"
+            "nominal_power_w": "Potencia nominal",
+            "measure": "Medir la potencia ahora"
           },
           "data_description": {
             "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
             "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Se puede compartir entre consumidores.",
-            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido."
+            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido.",
+            "measure": "Al pulsar Enviar, enciende unos 20 segundos el relé elegido arriba, lee el medidor elegido arriba y vuelve a este formulario con la potencia nominal propuesta, redondeada al alza a la centena (1532 W → 1600 W). Después deja el relé como estaba. Hace falta elegir un medidor de consumo."
           }
         },
         "appliance_ac": {
@@ -148,12 +150,14 @@
           "data": {
             "switch": "Qué lo enciende (relé)",
             "power_sensor": "Medidor de consumo",
-            "nominal_power_w": "Potencia nominal"
+            "nominal_power_w": "Potencia nominal",
+            "measure": "Medir la potencia ahora"
           },
           "data_description": {
             "switch": "El relé que GausSolar enciende y apaga. Cada relé solo puede pertenecer a un consumidor.",
             "power_sensor": "Muy recomendable. Sin medidor no se aplica la regla de 1/10. Se puede compartir entre consumidores.",
-            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido."
+            "nominal_power_w": "Potencia a plena carga, en W (mínimo 500 W). Se reserva desde la orden de encendido.",
+            "measure": "Al pulsar Enviar, enciende unos 20 segundos el relé elegido arriba, lee el medidor elegido arriba y vuelve a este formulario con la potencia nominal propuesta, redondeada al alza a la centena (1532 W → 1600 W). Después deja el relé como estaba. Hace falta elegir un medidor de consumo."
           }
         },
         "internal_probe": {
@@ -222,10 +226,11 @@
         "invalid_temperature_unit": "La sonda debe medir en °C.",
         "no_consumption": "No ha consumido al encender el relé: puede que ya esté caliente (su termostato lo tiene cortado) o que el medidor no responda. Prueba cuando esté frío. No se ha cambiado nada.",
         "nominal_power_required": "Escribe la potencia nominal, o marca «Medir la potencia ahora» para conocerla.",
-        "measure_not_possible": "No se ha podido medir: el aparato no tiene un relé libre y un medidor de consumo. Escribe la potencia nominal a mano.",
+        "measure_not_possible": "No se ha podido medir con este relé: no responde. Escribe la potencia nominal a mano.",
         "wrong_control": "Elige un relé (switch) para una carga resistiva o un acumulador, y el termostato (climate) para un aire acondicionado.",
         "meter_choose_one": "Elige un medidor de la lista o uno de otro sensor, no los dos.",
-        "meter_of_other_machine": "Ese medidor ya es de otra máquina de aire. Para otra unidad interior del mismo multisplit, elige Multisplit y esa máquina."
+        "meter_of_other_machine": "Ese medidor ya es de otra máquina de aire. Para otra unidad interior del mismo multisplit, elige Multisplit y esa máquina.",
+        "measure_needs_meter": "Para medir hace falta elegir un medidor de consumo que funcione."
       },
       "progress": {
         "measuring": "Midiendo el consumo de «{name}»: el relé está encendido unos 20 segundos…"
@@ -376,6 +381,12 @@
   "exceptions": {
     "stopped": {
       "message": "GausSolar está parado. Pon GausSolar en Automático para cambiar los modos."
+    }
+  },
+  "issues": {
+    "disabled_counters": {
+      "title": "Contadores de energía que conviene activar",
+      "description": "GausSolar ha añadido tus consumidores al panel de Energía, pero estos contadores de energía de sus medidores están desactivados (su integración los trae así):\n\n{entities}\n\nGausSolar no cambia entidades de otras integraciones: mientras sigan desactivados, usa una estimación (potencia nominal por el tiempo encendido). Si quieres datos reales y mejores gráficos, actívalos tú en Ajustes → Dispositivos y servicios → Entidades. Este aviso desaparece al activarlos."
     }
   }
 }

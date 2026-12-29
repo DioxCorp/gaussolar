@@ -10,7 +10,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
-from .energy import async_remove_all, async_sync
+from .energy import async_remove_all, async_sync, async_watch_counters
 from .manager import GausSolarManager
 from .panel import async_register_panel, async_register_websocket, async_remove_panel
 
@@ -37,11 +37,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: GausSolarConfigEntry) ->
     """Start the manager. Any change to the entry or its consumers reloads it."""
     manager = GausSolarManager(hass, entry)
     entry.runtime_data = manager
+    await manager.async_read_sources()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _place_in_rooms(hass, manager)
     await manager.async_start()
     await async_register_panel(hass)
     await async_sync(hass, manager)
+    entry.async_on_unload(async_watch_counters(hass, manager))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 

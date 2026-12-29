@@ -17,6 +17,7 @@ CONF_GRID_SENSOR = "grid_sensor"
 CONF_GRID_EXPORT_SENSOR = "grid_export_sensor"
 # Take production, grid and battery sensors from the Energy dashboard
 # (read again whenever it changes) instead of choosing them here.
+CONF_ENERGY_DASHBOARD = "energy_dashboard"
 CONF_USE_ENERGY = "use_energy_dashboard"
 # Price-based control source (optional): cheap grid window, price peak stop
 # and the time of the next cycle reset, as Home Assistant entities.

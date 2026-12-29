@@ -1,6 +1,8 @@
 """Season (Heat or Cool) for the whole installation, consumers added while
 on, and air conditioners whose mode is changed from outside."""
 
+from datetime import timedelta
+
 import pytest
 
 pytest.importorskip("pytest_homeassistant_custom_component")
@@ -134,6 +136,25 @@ async def test_heaters_stay_off_in_cool_after_the_cycle_reset(
     manager = entry.runtime_data
     manager.set_season("cool")
     await advance(hass, freezer, 15)  # past 06:00
+    assert manager.mode_of(ids(entry)["Radiador 1"]) is Mode.OFF
+
+
+async def test_heaters_stay_off_in_cool_after_a_restart_past_the_reset(
+    hass, freezer, relays, thermostat
+):
+    """Home Assistant down over the cycle reset, with no Forced + Templar
+    load saved: the heaters still come back Off in Cool."""
+    midday(freezer)
+    entry = await setup(hass)
+    entry.runtime_data.set_season("cool")
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(days=1))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    manager = entry.runtime_data
+    assert manager.engine.forced_temper_phases == {}
     assert manager.mode_of(ids(entry)["Radiador 1"]) is Mode.OFF
 
 

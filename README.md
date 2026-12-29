@@ -101,7 +101,7 @@ The GausSolar panel at a sunny midday (example data): priority list, live readin
 - **Measured base load with a high battery**: from a battery level (90 % by default, Settings tab; 0 = never) GausSolar measures what the house really uses (production + grid + battery − its own loads, 5-minute average) and uses it instead of the fixed base load, to start and to stop loads, so a full battery no longer sends the surplus to the grid. It needs the Energy dashboard's battery power and grid sensors; with any reading missing, the fixed base load is used.
 - **Settings** tab in the panel: start wait, handover wait, cut delay, dip tolerance, base load, measured base load threshold, start margin, compressor rest, contracted power, battery tiers and the temperatures of the three Templar ranges, each with its default.
 - **Purpose** per storage heater with an internal probe, in the panel: Charge (until its own thermostat cuts) or Templar 30–60 / 60–90 / 90–120 °C. In Forced, Templar works as a thermostat on the internal probe, with or without sun.
-- **Energy dashboard**: each consumer is added to Energy → Individual devices, using its meter's kWh counter (enabled if the meter ships it disabled) or an estimate.
+- **Energy dashboard** (optional, on by default; a checkbox in the setup and in **Reconfigure**): each consumer is added to Energy → Individual devices, using its meter's kWh counter or an estimate. GausSolar never changes other integrations' entities nor the dashboard entries you added: if the meter's counter ships disabled, the estimate is used and a Repairs notice lists the counters you may enable.
 - **Data log**: one CSV per day in `<config>/gaussolar_log/` (7 days), downloadable from the panel.
 
 ## Removing it
