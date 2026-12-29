@@ -877,7 +877,7 @@ class Engine:
         self._set_mode_quietly(load_id, mode)
         now_on = load_id in self.relays_on
         if now_on and not was_on:
-            return [Command(load_id, Action.TURN_ON)]
+            return self._hold_forced([Command(load_id, Action.TURN_ON)])
         if was_on and not now_on:
             return [Command(load_id, Action.TURN_OFF)]
         return []
@@ -1057,7 +1057,9 @@ class Engine:
             else self._config.base_load_w
         )
         self._track_compressors(now, readings)
-        commands = self._evaluate(now, production_w, readings, battery_pct)
+        commands = self._hold_forced(
+            self._evaluate(now, production_w, readings, battery_pct)
+        )
         self._track_compressors(now, readings)
         return commands
 
@@ -1299,9 +1301,56 @@ class Engine:
         self._forced_idle.discard(victim)
         return Command(victim, Action.TURN_OFF)
 
+    def _forced_fits(self, load: LoadConfig, extra_w: float = 0.0) -> bool:
+        """A Forced load may switch on now: the grid draw (plus ``extra_w``
+        switched on with it) plus its power stays below the contracted power
+        minus the safety margin, and its circuits stay within their limit.
+        No start margin: its power is known. No limit or no reading: yes, a
+        Forced load is never held back by a missing reading."""
+        limit = self._config.contracted_power_w
+        if (
+            limit is not None
+            and self._grid_w is not None
+            and self._grid_w + extra_w + load.nominal_power_w
+            > limit - self._config.contract_safety_w
+        ):
+            return False
+        for circuit in self._circuits.values():
+            if load.load_id not in circuit.load_ids:
+                continue
+            current = self._circuit_current(circuit.circuit_id)
+            if current is None:
+                continue
+            amps, volts = current
+            if amps + load.nominal_power_w / volts > circuit.limit_a:
+                return False
+        return True
+
+    def _hold_forced(self, commands: list[Command]) -> list[Command]:
+        """A Forced load about to switch on that does not fit (contracted
+        power, circuits) is not switched on: it waits paused, still Forced,
+        and comes back with the overload pauses (see _check_resume)."""
+        kept: list[Command] = []
+        extra = 0.0
+        for command in commands:
+            load_id = command.load_id
+            if (
+                command.action is Action.TURN_ON
+                and load_id not in self._on
+                and self._modes.get(load_id) is Mode.FORCED
+            ):
+                load = self._by_id[load_id]
+                if not self._forced_fits(load, extra):
+                    self._paused[load_id] = None
+                    self._forced_idle.discard(load_id)
+                    continue
+                extra += load.nominal_power_w
+            kept.append(command)
+        return kept
+
     def _check_resume(self, now: datetime) -> list[Command]:
         """A paused Forced load comes back, highest priority first, once the
-        grid and its circuits have room for it (start margin included) for
+        grid and its circuits have room for it (see _forced_fits) for
         ``overload_resume_delay``. One at a time; never during an overload
         or, for a non-air conditioner, during a price peak."""
         if not self._paused:
@@ -1314,9 +1363,7 @@ class Engine:
             load_id = load.load_id
             if load_id not in self._paused:
                 continue
-            if (self._peak and load.compressor is None) or not (
-                self._fits_contract(load) and self._fits_circuits(load)
-            ):
+            if (self._peak and load.compressor is None) or not self._forced_fits(load):
                 self._paused[load_id] = None
                 continue
             since = self._paused[load_id]
