@@ -126,6 +126,7 @@ def snapshot(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, Any]:
                 "mode": engine.mode(consumer.id).value,
                 "relay_on": manager.relay_on(consumer.id),
                 "wanted_on": manager.relay_wanted_on(consumer.id),
+                "paused": consumer.id in manager.engine.paused_load_ids,
                 "nominal_power_w": consumer.nominal_power_w,
                 "power_w": manager.power(consumer),
                 "room_temp_c": manager.room_temperature(consumer),

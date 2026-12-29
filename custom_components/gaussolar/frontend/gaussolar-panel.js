@@ -32,6 +32,7 @@ const TEXT = {
     relayOff: "relé apagado",
     wouldOn: "GausSolar lo encendería",
     wouldOff: "GausSolar lo apagaría",
+    waitingRoom: "esperando sitio en la red",
     history: "Historial",
     historyText: "Mismo orden que la lista. Pasa el ratón por encima para ver más.",
     today: "Hoy",
@@ -153,6 +154,7 @@ const TEXT = {
     relayOff: "relay off",
     wouldOn: "GausSolar would switch it on",
     wouldOff: "GausSolar would switch it off",
+    waitingRoom: "waiting for room on the grid",
     history: "History",
     historyText: "Same order as the list. Hover over a bar for details.",
     today: "Today",
@@ -1377,6 +1379,7 @@ class GausSolarPanel extends HTMLElement {
     if (c.kind === "air_conditioner" && setpoint) parts.push(t.setpoint + " " + setpoint);
     if (internal) parts.push(internal + " " + t.internal);
     if (!parts.length) parts.push(t[c.kind] || c.kind); // a heater without probes
+    if (c.paused) parts.push(t.waitingRoom);
     if (this._data && !this._data.automatic) {
       parts.push(c.relay_on ? t.relayOn : t.relayOff);
       if (c.wanted_on !== c.relay_on) parts.push(c.wanted_on ? t.wouldOn : t.wouldOff);
