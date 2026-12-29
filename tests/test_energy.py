@@ -35,8 +35,11 @@ from .test_manager import (  # noqa: F401
 MAC = "aabbccddeeff"
 
 
-def meter(hass: HomeAssistant, channels: tuple[str, ...] = ("0", "1")) -> MockConfigEntry:
-    """A two-channel meter like a Shelly Plus 2PM: power on, kWh disabled."""
+def meter(
+    hass: HomeAssistant, channels: tuple[str, ...] = ("0", "1"), kwh_disabled: bool = False
+) -> MockConfigEntry:
+    """A two-channel meter like a Shelly Plus 2PM: power and kWh on (or the
+    kWh counter disabled by its integration); returned energy disabled."""
     entry = MockConfigEntry(domain="shelly")
     entry.add_to_hass(hass)
     device = dr.async_get(hass).async_get_or_create(
@@ -58,7 +61,11 @@ def meter(hass: HomeAssistant, channels: tuple[str, ...] = ("0", "1")) -> MockCo
                 config_entry=entry, device_id=device.id,
                 suggested_object_id=f"{key}_{kind}",
                 original_device_class="energy", unit_of_measurement="kWh",
-                disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+                disabled_by=(
+                    er.RegistryEntryDisabler.INTEGRATION
+                    if kind == "ret_energy" or kwh_disabled
+                    else None
+                ),
             )
         hass.states.async_set(f"sensor.{key}_power", "0", W)
     return entry
@@ -100,15 +107,51 @@ async def setup(hass: HomeAssistant, *subentries) -> MockConfigEntry:
     return entry
 
 
-async def test_meter_counter_is_enabled_and_added(hass, hass_storage, relays):
-    meter(hass)
+async def test_a_disabled_counter_is_not_enabled_but_reported(hass, hass_storage, relays):
+    from homeassistant.helpers import issue_registry as ir
+
+    meter(hass, kwh_disabled=True)
     energy_prefs(hass_storage, [])
     await setup(hass)
     registry = er.async_get(hass)
     for key in ("rad1", "rad2"):
-        assert registry.async_get(f"sensor.{key}_energy").disabled_by is None
-        # The returned-energy counter is not consumption: left as it was.
-        assert registry.async_get(f"sensor.{key}_ret_energy").disabled_by is not None
+        # Another integration's entity: left as it is.
+        assert registry.async_get(f"sensor.{key}_energy").disabled_by is not None
+    # An estimate is used meanwhile.
+    assert [d["stat_consumption"] for d in await devices(hass)] == [
+        "sensor.radiador_1_estimated_energy",
+        "sensor.radiador_2_estimated_energy",
+    ]
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "disabled_counters")
+    assert issue is not None
+    assert issue.translation_placeholders["entities"] == "- sensor.rad1_energy\n- sensor.rad2_energy"
+    # The user enables one: GausSolar reloads and uses it.
+    registry.async_update_entity("sensor.rad1_energy", disabled_by=None)
+    await hass.async_block_till_done()
+    assert sorted(d["stat_consumption"] for d in await devices(hass)) == [
+        "sensor.rad1_energy",
+        "sensor.radiador_2_estimated_energy",
+    ]
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, "disabled_counters")
+    assert issue.translation_placeholders["entities"] == "- sensor.rad2_energy"
+
+
+async def test_the_dashboard_can_be_left_alone(hass, hass_storage, relays):
+    meter(hass)
+    energy_prefs(hass_storage, [])
+    entry = await setup(hass)
+    assert len(await devices(hass)) == 2
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "energy_dashboard": False})
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await devices(hass) == []  # what it had added is taken out
+
+
+async def test_meter_counter_is_added(hass, hass_storage, relays):
+    meter(hass)
+    energy_prefs(hass_storage, [])
+    await setup(hass)
     assert await devices(hass) == [
         {"stat_consumption": "sensor.rad1_energy", "name": "Radiador 1", "stat_rate": "sensor.rad1_power"},
         {"stat_consumption": "sensor.rad2_energy", "name": "Radiador 2", "stat_rate": "sensor.rad2_power"},

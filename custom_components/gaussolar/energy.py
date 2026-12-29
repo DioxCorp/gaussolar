@@ -1,9 +1,11 @@
 """Energy dashboard: each consumer becomes an individual device.
 
 For a consumer with its own meter, the kWh counter of that same meter
-(same device, same channel) is used; meters often ship it disabled, so it
-is enabled here. A consumer without a meter of its own (none, or one
-shared with other consumers) gets an estimated counter: nominal power
+(same device, same channel) is used. Entities of other integrations are
+never changed: a counter that is disabled is not enabled here; the
+consumer gets an estimate instead, and a repair issue tells the user which
+counters they can enable. A consumer without a meter of its own (none, or
+one shared with other consumers) gets an estimated counter: nominal power
 times the time its relay is on (see sensor.ConsumerEnergySensor).
 
 The indoor units of a multisplit share one meter (a clamp on the outdoor
@@ -28,11 +30,21 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.const import UnitOfEnergy
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_entity_registry_updated_event
 from homeassistant.helpers.storage import Store
 
-from .const import AC_MULTISPLIT, CURRENT_UNITS, DOMAIN, POWER_UNITS
+from .const import (
+    AC_MULTISPLIT,
+    CONF_ENERGY_DASHBOARD,
+    CURRENT_UNITS,
+    DOMAIN,
+    POWER_UNITS,
+)
+
+ISSUE_DISABLED_COUNTERS = "disabled_counters"
 
 if TYPE_CHECKING:
     from .manager import Circuit, Consumer, GausSolarManager
@@ -128,11 +140,8 @@ def meter_counter(
     if not consumer.power_sensor or consumer.power_sensor in _shared_meters(manager):
         return None
     counter = find_counter(hass, consumer.power_sensor)
-    if counter is None or counter.disabled_by not in (
-        None,
-        er.RegistryEntryDisabler.INTEGRATION,
-    ):
-        return None  # Disabled by the user: respected.
+    if counter is None or counter.disabled_by is not None:
+        return None  # Disabled: never enabled here (see disabled_counters).
     return counter
 
 
@@ -160,15 +169,74 @@ def circuit_counter(hass: HomeAssistant, circuit: Circuit) -> er.RegistryEntry |
     """The kWh counter of a circuit's meter (same device and channel), or
     None if it has none (it is not added to the dashboard then)."""
     counter = find_counter(hass, circuit.sensor)
-    if counter is None or counter.disabled_by not in (None, er.RegistryEntryDisabler.INTEGRATION):
+    if counter is None or counter.disabled_by is not None:
         return None
     return counter
 
 
-def _enable(registry: er.EntityRegistry, counter: er.RegistryEntry, name: str) -> None:
-    if counter.disabled_by is not None:
-        registry.async_update_entity(counter.entity_id, disabled_by=None)
-        _LOGGER.info("%s: enabled the energy counter %s so it records history", name, counter.entity_id)
+def disabled_counters(hass: HomeAssistant, manager: GausSolarManager) -> list[str]:
+    """Energy counters of the meters GausSolar uses that came disabled by
+    their integration: the user may enable them (GausSolar does not)."""
+    found: list[str] = []
+    sensors = [c.sensor for c in manager.circuits] + [
+        c.power_sensor
+        for c in manager.consumers
+        if c.power_sensor and c.power_sensor not in _shared_meters(manager)
+    ]
+    for sensor in dict.fromkeys(sensors):
+        counter = find_counter(hass, sensor)
+        if (
+            counter is not None
+            and counter.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+            and counter.entity_id not in found
+        ):
+            found.append(counter.entity_id)
+    return found
+
+
+def _update_issue(hass: HomeAssistant, manager: GausSolarManager) -> None:
+    """A repair issue listing the counters worth enabling (none: removed)."""
+    counters = disabled_counters(hass, manager)
+    if not counters:
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_DISABLED_COUNTERS)
+        return
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        ISSUE_DISABLED_COUNTERS,
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_DISABLED_COUNTERS,
+        translation_placeholders={"entities": "\n".join(f"- {c}" for c in counters)},
+    )
+
+
+@callback
+def async_watch_counters(
+    hass: HomeAssistant, manager: GausSolarManager
+) -> Callable[[], None]:
+    """When the user enables one of the listed counters, reload GausSolar,
+    so it is used instead of the estimate and the issue goes away. (Home
+    Assistant reloads the counter's own integration, not GausSolar.)"""
+    if "energy" not in hass.config.components or not manager.entry.data.get(
+        CONF_ENERGY_DASHBOARD, True
+    ):
+        return lambda: None
+    counters = disabled_counters(hass, manager)
+    if not counters:
+        return lambda: None
+
+    @callback
+    def changed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        if event.data["action"] != "update" or "disabled_by" not in event.data.get(
+            "changes", {}
+        ):
+            return
+        counter = er.async_get(hass).async_get(event.data["entity_id"])
+        if counter is not None and counter.disabled_by is None:
+            hass.config_entries.async_schedule_reload(manager.entry.entry_id)
+
+    return async_track_entity_registry_updated_event(hass, counters, changed)
 
 
 def consumer_parent(hass: HomeAssistant, manager: GausSolarManager, consumer: Consumer) -> str | None:
@@ -191,7 +259,6 @@ def _wanted(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, dict[st
         if counter is None:
             _LOGGER.info("Circuit %s: its meter has no energy counter, not in the energy dashboard", circuit.name)
             continue
-        _enable(registry, counter, circuit.name)
         wanted[f"circuit:{circuit.id}"] = {
             "stat": counter.entity_id,
             "rate": circuit.sensor if unit_of(hass, circuit.sensor) in POWER_UNITS else None,
@@ -214,7 +281,6 @@ def _wanted(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, dict[st
                     (p for u in units if (p := consumer_parent(hass, manager, u))), None
                 )
         if counter is not None:
-            _enable(registry, counter, consumer.name)
             stat = counter.entity_id
             rate = consumer.power_sensor
         else:
@@ -233,9 +299,16 @@ def _wanted(hass: HomeAssistant, manager: GausSolarManager) -> dict[str, dict[st
 
 
 async def async_sync(hass: HomeAssistant, manager: GausSolarManager) -> None:
-    """Add, update or remove GausSolar's entries in the energy dashboard."""
+    """Add, update or remove GausSolar's entries in the energy dashboard
+    (only if the user chose so in the form; otherwise take out the ones it
+    added before)."""
     if "energy" not in hass.config.components:
         return
+    if not manager.entry.data.get(CONF_ENERGY_DASHBOARD, True):
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_DISABLED_COUNTERS)
+        await async_remove_all(hass, manager.entry.entry_id)
+        return
+    _update_issue(hass, manager)
     try:
         await _async_sync(hass, manager)
     except Exception:  # noqa: BLE001 - never let this stop GausSolar
@@ -464,47 +537,3 @@ def meter_device(
         ):
             return device
     return None
-
-
-def ancestors(devices: Iterable[Mapping[str, Any]], stat: str) -> set[str]:
-    by_stat = {d.get("stat_consumption"): d for d in devices}
-    seen: set[str] = set()
-    while stat in by_stat and stat not in seen:
-        seen.add(stat)
-        parent = by_stat[stat].get("included_in_stat")
-        if not isinstance(parent, str):
-            break
-        stat = parent
-    return seen
-
-
-async def async_set_parent(
-    hass: HomeAssistant, meter: str | None, counter: str | None, parent: str | None
-) -> bool:
-    """Make the meter's dashboard device hang from ``parent`` (None: from
-    nothing). False if the meter is not in the dashboard or it would make
-    a loop; nothing is changed then."""
-    if "energy" not in hass.config.components:
-        return False
-    from homeassistant.components.energy.data import async_get_manager
-
-    energy = await async_get_manager(hass)
-    devices = [dict(d) for d in ((energy.data or {}).get("device_consumption") or [])]
-    device = meter_device(devices, meter, counter)
-    if device is None:
-        return False
-    stat = device["stat_consumption"]
-    if (device.get("included_in_stat") or None) == (parent or None):
-        return True
-    if parent and (
-        parent not in {d.get("stat_consumption") for d in devices}
-        or stat in ancestors(devices, parent)
-    ):
-        return False
-    if parent:
-        device["included_in_stat"] = parent
-    else:
-        device.pop("included_in_stat", None)
-    await energy.async_update({"device_consumption": devices})
-    _LOGGER.info("Energy dashboard: %s now hangs from %s", device.get("name") or stat, parent or "nothing")
-    return True

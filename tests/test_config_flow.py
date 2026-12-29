@@ -68,6 +68,7 @@ async def test_creates_entry_with_two_inverters_and_battery(hass: HomeAssistant)
         CONF_PRODUCTION_SENSORS: ["sensor.pv1", "sensor.pv2"],
         CONF_BATTERY_SENSOR: "sensor.battery",
         CONF_BASE_LOAD_W: 900.0,
+        "energy_dashboard": True,
     }
 
 
@@ -208,6 +209,7 @@ async def test_reconfigure_adds_an_inverter_and_changes_base_load(
     assert entry.data == {
         CONF_PRODUCTION_SENSORS: ["sensor.pv1", "sensor.pv2"],
         CONF_BASE_LOAD_W: 1000.0,
+        "energy_dashboard": True,
     }
 
 

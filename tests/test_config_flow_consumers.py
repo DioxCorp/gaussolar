@@ -12,10 +12,14 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+)
 
 from custom_components.gaussolar import energy
 from custom_components.gaussolar.const import (
+    CONF_ENERGY_PARENT,
     CONF_AC_SYSTEM,
     CONF_AREA,
     CONF_BASE_LOAD_W,
@@ -174,18 +178,13 @@ async def start(hass, entry, kind, name, device_id, area=None):
 
 @pytest.fixture
 def dashboard(monkeypatch) -> dict:
-    """A fake Energy dashboard: its devices, and the parents set from the form."""
-    data = {"devices": [], "parents": []}
+    """A fake Energy dashboard: its devices (the form only reads them)."""
+    data = {"devices": []}
 
     async def devices(hass):
         return [dict(d) for d in data["devices"]]
 
-    async def set_parent(hass, meter, counter, parent):
-        data["parents"].append((meter, counter, parent))
-        return True
-
     monkeypatch.setattr(energy, "async_devices", devices)
-    monkeypatch.setattr(energy, "async_set_parent", set_parent)
     return data
 
 
@@ -268,7 +267,7 @@ async def test_circuit_step_lists_only_the_circuits_set_up(hass, entry, devices,
     assert consumers(entry)["Termo"][CONF_CIRCUIT] == floor
 
 
-async def test_main_panel_hangs_from_nothing_in_the_dashboard(hass, entry, devices, dashboard):
+async def test_main_panel_leaves_the_dashboard_alone(hass, entry, devices, dashboard):
     add_circuit(hass, entry)
     result = await start(hass, entry, RESISTIVE, "Termo", devices["boiler"])
     result = await step(
@@ -278,7 +277,9 @@ async def test_main_panel_hangs_from_nothing_in_the_dashboard(hass, entry, devic
     result = await step(hass, result, {CONF_CIRCUIT: "main"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert CONF_CIRCUIT not in consumers(entry)["Termo"]
-    assert dashboard["parents"] == [("sensor.boiler_power", None, None)]
+    # The form never rewrites Energy dashboard entries (GausSolar's own are
+    # updated on reload; the user's are left as they are).
+    assert CONF_ENERGY_PARENT not in consumers(entry)["Termo"]
 
 
 async def test_relay_belongs_to_one_consumer_but_meter_may_be_shared(
@@ -515,8 +516,11 @@ def fake_relay(hass: HomeAssistant, monkeypatch):
     return draw
 
 
-async def start_measuring(hass, entry, name, device_id, *, source="user", subentry_id=None):
-    """Step 1 with "Measure the power now", through the progress screen."""
+async def start_measuring(
+    hass, entry, name, device_id, *, source="user", subentry_id=None,
+    switch="switch.boiler", meter="sensor.boiler_power",
+):
+    """Step 2 with "Measure the power now", through the progress screen."""
     if source == "user":
         result = await hass.config_entries.subentries.async_init(
             (entry.entry_id, SUBENTRY_CONSUMER),
@@ -525,9 +529,13 @@ async def start_measuring(hass, entry, name, device_id, *, source="user", subent
     else:
         result = await entry.start_subentry_reconfigure_flow(hass, subentry_id)
     result = await step(
-        hass, result,
-        {CONF_KIND: RESISTIVE, CONF_NAME: name, CONF_DEVICE: device_id, CONF_MEASURE: True},
+        hass, result, {CONF_KIND: RESISTIVE, CONF_NAME: name, CONF_DEVICE: device_id}
     )
+    assert result["step_id"] == "appliance"
+    chosen = {CONF_SWITCH: switch, CONF_MEASURE: True}
+    if meter:
+        chosen[CONF_POWER_SENSOR] = meter
+    result = await step(hass, result, chosen)
     while result["type"] is FlowResultType.SHOW_PROGRESS:
         await hass.async_block_till_done()
         # The frontend may send anything here: it is not a submitted form.
@@ -536,7 +544,7 @@ async def start_measuring(hass, entry, name, device_id, *, source="user", subent
 
 
 @pytest.mark.parametrize(("draw", "proposed"), [("1532", 1600), ("1500", 1500), ("901", 1000)])
-async def test_measure_in_step_1_prefills_the_power_rounded_up(
+async def test_measure_in_step_2_prefills_the_power_rounded_up(
     hass, entry, devices, fake_relay, draw, proposed
 ):
     fake_relay["w"] = draw
@@ -571,14 +579,30 @@ async def test_measure_without_consumption_warns(hass, entry, devices, fake_rela
     assert hass.states.get("switch.boiler").state == "off"
 
 
-async def test_measure_needs_relay_and_meter(hass, entry, devices):
-    er.async_get(hass).async_remove("sensor.boiler_power")
-    hass.states.async_remove("sensor.boiler_power")
-    result = await start_measuring(hass, entry, "Termo", devices["boiler"])
+async def test_measure_needs_a_meter(hass, entry, devices):
+    result = await start_measuring(hass, entry, "Termo", devices["boiler"], meter=None)
     assert result["step_id"] == "appliance"
-    assert result["errors"] == {"base": "measure_not_possible"}
+    assert result["errors"] == {CONF_POWER_SENSOR: "measure_needs_meter"}
+    assert hass.states.get("switch.boiler").state != "on"
     result = await step(hass, result, {CONF_SWITCH: "switch.boiler"})
     assert result["errors"] == {CONF_NOMINAL_POWER_W: "nominal_power_required"}
+
+
+async def test_nothing_is_switched_before_the_relay_is_confirmed(
+    hass, entry, devices, fake_relay
+):
+    calls = async_capture_events(hass, "call_service")
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, SUBENTRY_CONSUMER),
+        context={"source": config_entries.SOURCE_USER},
+    )
+    result = await step(
+        hass, result, {CONF_KIND: RESISTIVE, CONF_NAME: "Termo", CONF_DEVICE: devices["boiler"]}
+    )
+    await hass.async_block_till_done()
+    assert result["step_id"] == "appliance"
+    assert CONF_MEASURE in result["data_schema"].schema
+    assert calls == []
 
 
 async def test_measure_when_editing_uses_the_stored_relay_and_meter(
@@ -734,6 +758,7 @@ async def test_air_conditioner_is_never_measured(hass, entry, devices):
     )
     result = await step(
         hass, result,
-        {CONF_KIND: "air_conditioner", CONF_NAME: "Split", CONF_DEVICE: device_id, CONF_MEASURE: True},
+        {CONF_KIND: "air_conditioner", CONF_NAME: "Split", CONF_DEVICE: device_id},
     )
-    assert result["step_id"] == "appliance_ac"  # straight to the form, no relay switched
+    assert result["step_id"] == "appliance_ac"
+    assert CONF_MEASURE not in result["data_schema"].schema

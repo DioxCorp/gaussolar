@@ -397,9 +397,13 @@ class GausSolarManager:
 
     # -- life cycle -----------------------------------------------------------
 
-    async def async_start(self) -> None:
+    async def async_read_sources(self) -> None:
+        """Following the Energy dashboard: read its sensors. Before the
+        platforms are set up, so they see the battery and the grid."""
         if self.use_energy:
             await self._take_energy_sources()
+
+    async def async_start(self) -> None:
         await self._refresh_forecast()
         await self._restore()
         # Saved also when Home Assistant stops, so a restart goes on where
@@ -737,11 +741,11 @@ class GausSolarManager:
                 phases[load_id] = ForcedTemperPhase(value)
             except ValueError:
                 continue
-            if self.season == SEASON_COOL:
-                # The cycle reset put them back in Automatic: Off again.
-                for consumer in self.consumers:
-                    if consumer.is_storage_heater and consumer.id not in modes:
-                        modes[consumer.id] = Mode.OFF
+        if self.season == SEASON_COOL:
+            # The cycle reset put them back in Automatic: Off again.
+            for consumer in self.consumers:
+                if consumer.is_storage_heater and consumer.id not in modes:
+                    modes[consumer.id] = Mode.OFF
         if self.automatic:  # Stopped means every mode is Auto.
             self.engine.restore_modes(modes, phases)
         self._saved_discharged = self.engine.discharged_load_ids

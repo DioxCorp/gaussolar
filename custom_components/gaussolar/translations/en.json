@@ -10,7 +10,8 @@
           "base_load_w": "Base load",
           "grid_sensor": "Grid meter: power drawn (optional)",
           "grid_export_sensor": "Grid meter: power sent (optional)",
-          "weather_entity": "Weather forecast (optional)"
+          "weather_entity": "Weather forecast (optional)",
+          "energy_dashboard": "Add the consumers to the Energy dashboard"
         },
         "data_description": {
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
@@ -18,7 +19,8 @@
           "base_load_w": "Fixed consumption of the house that GausSolar does not manage, in W.",
           "grid_sensor": "Power drawn from the grid (the main meter), in W or kW. If your meter gives a single power, positive when drawing and negative when sending, put it here and leave the next field empty. Needed for the contracted power: GausSolar starts nothing that does not fit and cuts within seconds when it is exceeded.",
           "grid_export_sensor": "If your meter gives drawn and sent power apart (for example two positive sensors of an SMA Home Manager), put the sent power here: GausSolar subtracts it.",
-          "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset is forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset, so you do not have to force them every day without sun."
+          "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset is forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset, so you do not have to force them every day without sun.",
+          "energy_dashboard": "GausSolar adds each consumer (and each circuit) to the Energy dashboard as an individual device, with its meter's energy counter or an estimate. It only touches the entries it adds; the ones you added are never changed. Untick it to take out the ones it added."
         }
       },
       "reconfigure": {
@@ -33,7 +35,8 @@
           "weather_entity": "Weather forecast (optional)",
           "cheap_grid_entity": "Loads on cheap grid (optional)",
           "stop_loads_entity": "Stop loads (optional)",
-          "cycle_reset_entity": "Next cycle reset (optional)"
+          "cycle_reset_entity": "Next cycle reset (optional)",
+          "energy_dashboard": "Add the consumers to the Energy dashboard"
         },
         "data_description": {
           "production_sensors": "One or more power sensors (W or kW). If there are several, they are added up. If any of them is unavailable, production counts as unavailable, never as zero.",
@@ -44,7 +47,8 @@
           "weather_entity": "A weather entity with a daily forecast. If the day of the cycle reset is forecast cloudy, rainy, snowy or foggy, the consumers you forced stay Forced at the cycle reset, so you do not have to force them every day without sun.",
           "cheap_grid_entity": "A binary sensor from a price-based control source. On: GausSolar may run storage heaters in Charge and resistive loads in Automatic on the grid, in priority order and within the contracted power (needs the grid meter). When it goes off, whatever the sun does not cover is switched off. Unavailable = off.",
           "stop_loads_entity": "A binary sensor from a price-based control source. On (price peak): GausSolar switches everything off except the air conditioners, forced loads too, and starts nothing; afterwards, forced loads come back on. Unavailable = off.",
-          "cycle_reset_entity": "A date and time sensor. GausSolar runs the cycle reset at that time instead of 06:00. Without a valid value, back to 06:00."
+          "cycle_reset_entity": "A date and time sensor. GausSolar runs the cycle reset at that time instead of 06:00. Without a valid value, back to 06:00.",
+          "energy_dashboard": "GausSolar adds each consumer (and each circuit) to the Energy dashboard as an individual device, with its meter's energy counter or an estimate. It only touches the entries it adds; the ones you added are never changed. Untick it to take out the ones it added."
         }
       },
       "contract": {
@@ -85,15 +89,13 @@
             "kind": "What do you want to add?",
             "name": "Name",
             "area": "Area (optional)",
-            "device_id": "Device",
-            "measure": "Measure the power now"
+            "device_id": "Device"
           },
           "data_description": {
             "kind": "Resistive load: a water heater or radiator that is only switched and metered. Storage heater: a storage radiator, which may have an internal probe to temper it. Air conditioner: a split that GausSolar switches through its own Home Assistant thermostat (in Cool or Heat, as chosen in the panel), without touching its setpoint or fan.",
             "name": "For example, \"Radiator 3\".",
             "area": "Used to sort and group consumers in the panel.",
-            "device_id": "The Home Assistant device that controls it, e.g. its Shelly or the air conditioner's Wi-Fi module. The next step proposes its relay (or thermostat) and its meter.",
-            "measure": "Switches the appliance's relay on for about 20 seconds, reads its real consumption and, in the next step, proposes the nominal power rounded up to the next hundred (1532 W → 1600 W). The relay is then left as it was. The appliance needs a power meter."
+            "device_id": "The Home Assistant device that controls it, e.g. its Shelly or the air conditioner's Wi-Fi module. The next step proposes its relay (or thermostat) and its meter, and can measure its power."
           }
         },
         "reconfigure": {
@@ -103,15 +105,13 @@
             "kind": "What do you want to add?",
             "name": "Name",
             "area": "Area (optional)",
-            "device_id": "Device",
-            "measure": "Measure the power now"
+            "device_id": "Device"
           },
           "data_description": {
             "kind": "Resistive load: a water heater or radiator that is only switched and metered. Storage heater: a storage radiator, which may have an internal probe to temper it. Air conditioner: a split that GausSolar switches through its own Home Assistant thermostat (in Cool or Heat, as chosen in the panel), without touching its setpoint or fan.",
             "name": "For example, \"Radiator 3\".",
             "area": "Used to sort and group consumers in the panel.",
-            "device_id": "The Home Assistant device that controls it, e.g. its Shelly or the air conditioner's Wi-Fi module. The next step proposes its relay (or thermostat) and its meter.",
-            "measure": "Switches the appliance's relay on for about 20 seconds, reads its real consumption and, in the next step, proposes the nominal power rounded up to the next hundred (1532 W → 1600 W). The relay is then left as it was. The appliance needs a power meter."
+            "device_id": "The Home Assistant device that controls it, e.g. its Shelly or the air conditioner's Wi-Fi module. The next step proposes its relay (or thermostat) and its meter, and can measure its power."
           }
         },
         "appliance": {
@@ -120,12 +120,14 @@
           "data": {
             "switch": "What turns it on (relay)",
             "power_sensor": "Power meter",
-            "nominal_power_w": "Nominal power"
+            "nominal_power_w": "Nominal power",
+            "measure": "Measure the power now"
           },
           "data_description": {
             "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
             "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
-            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command."
+            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command.",
+            "measure": "On Submit, switches the relay chosen above on for about 20 seconds, reads the meter chosen above and comes back to this form with the nominal power proposed, rounded up to the next hundred (1532 W → 1600 W). The relay is then left as it was. A power meter must be chosen."
           }
         },
         "appliance_ac": {
@@ -148,12 +150,14 @@
           "data": {
             "switch": "What turns it on (relay)",
             "power_sensor": "Power meter",
-            "nominal_power_w": "Nominal power"
+            "nominal_power_w": "Nominal power",
+            "measure": "Measure the power now"
           },
           "data_description": {
             "switch": "The relay GausSolar turns on and off. Each relay can belong to only one consumer.",
             "power_sensor": "Strongly recommended. Without a meter the 1/10 rule does not apply. It may be shared between consumers.",
-            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command."
+            "nominal_power_w": "Power at full load, in W (at least 500 W). It is reserved from the moment of the ON command.",
+            "measure": "On Submit, switches the relay chosen above on for about 20 seconds, reads the meter chosen above and comes back to this form with the nominal power proposed, rounded up to the next hundred (1532 W → 1600 W). The relay is then left as it was. A power meter must be chosen."
           }
         },
         "internal_probe": {
@@ -222,10 +226,11 @@
         "invalid_temperature_unit": "The probe must measure in °C.",
         "no_consumption": "It drew no power when the relay was switched on: it may be hot already (its own thermostat has cut it) or the meter is not answering. Try again when it is cold. Nothing was changed.",
         "nominal_power_required": "Type the nominal power, or tick “Measure the power now” to find it out.",
-        "measure_not_possible": "Could not measure: the appliance has no free relay and power meter. Type the nominal power by hand.",
+        "measure_not_possible": "Could not measure with this relay: it does not respond. Type the nominal power by hand.",
         "wrong_control": "Choose a relay (switch) for a resistive load or a storage heater, and the thermostat (climate) for an air conditioner.",
         "meter_choose_one": "Choose a meter from the list or another sensor, not both.",
-        "meter_of_other_machine": "That meter already belongs to another air conditioner's outdoor unit. For another indoor unit of the same multisplit, choose Multisplit and that outdoor unit."
+        "meter_of_other_machine": "That meter already belongs to another air conditioner's outdoor unit. For another indoor unit of the same multisplit, choose Multisplit and that outdoor unit.",
+        "measure_needs_meter": "Measuring needs a working power meter chosen."
       },
       "progress": {
         "measuring": "Measuring the consumption of “{name}”: the relay is on for about 20 seconds…"
@@ -376,6 +381,12 @@
   "exceptions": {
     "stopped": {
       "message": "GausSolar is stopped. Switch GausSolar to Automatic to change modes."
+    }
+  },
+  "issues": {
+    "disabled_counters": {
+      "title": "Energy counters worth enabling",
+      "description": "GausSolar added your consumers to the Energy dashboard, but these energy counters of their meters are disabled (their integration ships them that way):\n\n{entities}\n\nGausSolar does not change entities of other integrations: while they stay disabled, it uses an estimate (nominal power times the time on). For real data and better graphs, enable them yourself in Settings → Devices & services → Entities. This notice goes away once they are enabled."
     }
   }
 }

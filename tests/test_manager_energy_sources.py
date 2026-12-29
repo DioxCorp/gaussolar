@@ -97,6 +97,8 @@ async def test_the_dashboard_sensors_are_read_directly(hass, freezer, relays, da
     assert manager.production_sensors == ["sensor.pv1", "sensor.pv2"]
     assert manager.grid_sensor == "sensor.grid_net"
     assert manager.battery_sensor == "sensor.soc"
+    # Read before the platforms are set up: the battery entity exists.
+    assert state(hass, "binary_sensor.gaussolar_low_battery") == "off"
     assert manager.grid_w() == 300
     await advance(hass, freezer, 6)
     assert manager.production_w == 3000
@@ -148,7 +150,9 @@ async def test_form_is_prefilled_from_the_dashboard(hass: HomeAssistant, dashboa
     assert result["step_id"] == "contract"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"] == {CONF_USE_ENERGY: True, CONF_BASE_LOAD_W: 600.0}
+    assert result["data"] == {
+        CONF_USE_ENERGY: True, CONF_BASE_LOAD_W: 600.0, "energy_dashboard": True
+    }
     assert result["options"] == {}
 
 
@@ -170,6 +174,7 @@ async def test_a_changed_sensor_is_stored_as_chosen(hass: HomeAssistant, dashboa
         CONF_GRID_EXPORT_SENSOR: "sensor.feed",
         CONF_BATTERY_SENSOR: "sensor.soc",
         CONF_BASE_LOAD_W: 600.0,
+        "energy_dashboard": True,
     }
     assert result["options"] == {"contracted_power_w": 4400.0}
 
