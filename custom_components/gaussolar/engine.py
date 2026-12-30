@@ -663,6 +663,10 @@ class Engine:
         for load_id, since in self._forced_heat_since.items():
             if not self._by_id[load_id].has_power_meter or load_id in self._forced_idle:
                 continue  # idle: waits for its reading to rise, no deadline
+            if load_id in self._paused or (
+                self._peak and self._by_id[load_id].compressor is None
+            ):
+                continue  # paused: not checked, its timers start again on return
             if load_id in self._below_since:
                 deadlines.append(self._below_since[load_id] + config.cutoff_hold)
             elif load_id not in self._past_grace:
@@ -676,13 +680,16 @@ class Engine:
         for since in self._circuit_over_since.values():
             deadlines.append(since + config.overload_delay)
         for changed in self._compressor_changed_at.values():
-            settled_at = changed + config.compressor_settle
-            if self._now is None or settled_at > self._now:
-                deadlines.append(settled_at)
+            deadlines.append(changed + config.compressor_settle)
         if self._next_reset is not None and (
             self._discharged or self._refill or set(self._modes) - set(self._forced_temper)
         ):
             deadlines.append(self._next_reset)
+        # A deadline at or before the last evaluation was already handled by
+        # it: handing it to the glue would fire at once, re-evaluate with
+        # nothing new and ask again, a busy loop.
+        if self._now is not None:
+            deadlines = [d for d in deadlines if d > self._now]
         return min(deadlines, default=None)
 
     @property

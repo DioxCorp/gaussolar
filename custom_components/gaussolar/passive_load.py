@@ -8,8 +8,10 @@ DECISIONES.md).
 from __future__ import annotations
 
 import math
+from collections import deque
 from collections.abc import Iterable
 from datetime import datetime, timedelta
+from itertools import chain, islice
 
 PASSIVE_LOAD_WINDOW = timedelta(minutes=5)
 
@@ -38,7 +40,7 @@ class PassiveLoadAverage:
 
     def __init__(self, window: timedelta = PASSIVE_LOAD_WINDOW) -> None:
         self._window = window
-        self._samples: list[tuple[datetime, float | None]] = []
+        self._samples: deque[tuple[datetime, float | None]] = deque()
 
     def clear(self) -> None:
         self._samples.clear()
@@ -48,20 +50,22 @@ class PassiveLoadAverage:
             self._samples.clear()  # the clock went back: start again
         if self._samples and self._samples[-1][0] == now:
             self._samples[-1] = (now, value)
-        else:
+        elif not self._samples or self._samples[-1][1] != value:
+            # Each sample holds until the next one: a repeated value adds
+            # nothing, so only changes are kept (fewer samples to walk).
             self._samples.append((now, value))
         start = now - self._window
         # Keep the last sample at or before the window's start.
         while len(self._samples) > 1 and self._samples[1][0] <= start:
-            self._samples.pop(0)
+            self._samples.popleft()
 
     def average(self, now: datetime) -> float | None:
         start = now - self._window
         if not self._samples or self._samples[0][0] > start:
             return None
         total = 0.0
-        for index, (since, value) in enumerate(self._samples):
-            until = self._samples[index + 1][0] if index + 1 < len(self._samples) else now
+        untils = chain(islice((at for at, _ in self._samples), 1, None), (now,))
+        for (since, value), until in zip(self._samples, untils):
             since = max(since, start)
             if until <= since:
                 continue
