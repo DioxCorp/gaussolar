@@ -983,8 +983,9 @@ class GausSolarManager:
         self._notify()
 
     def start_countdown(self) -> tuple[str, float] | None:
-        """The consumer counting down to its start and the seconds left."""
-        countdown = self.engine.start_countdown
+        """The consumer counting down to its start, or a paused Forced one
+        counting down to coming back, and the seconds left."""
+        countdown = self.engine.start_countdown or self.engine.resume_countdown
         if countdown is None:
             return None
         load_id, at = countdown

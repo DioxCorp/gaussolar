@@ -90,3 +90,16 @@ def test_changing_the_purpose_of_a_waiting_forced_load_keeps_it_waiting():
     later = T0 + m(5)
     assert e.evaluate(later, 0, readings(), grid_w=1000) == []
     assert e.evaluate(later + m(2), 0, readings(), grid_w=1000) == [on("radiator_t")]
+
+
+def test_the_load_coming_back_next_shows_its_countdown():
+    e = engine()
+    e.evaluate(T0, 0, readings(), grid_w=3000)
+    e.set_mode("radiator_t", Mode.FORCED)
+    e.evaluate(T0 + m(1), 0, readings(), grid_w=3000)
+    assert e.resume_countdown is None  # no room: nothing counting
+    later = T0 + m(5)
+    e.evaluate(later, 0, readings(), grid_w=1000)
+    assert e.resume_countdown == ("radiator_t", later + m(2))
+    e.evaluate(later + m(2), 0, readings(), grid_w=1000)
+    assert e.resume_countdown is None  # back on
