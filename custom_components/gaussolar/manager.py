@@ -124,6 +124,8 @@ STORAGE_VERSION = 1
 # The arbiter re-sends a relay order at most this often per relay.
 ENFORCE_INTERVAL = timedelta(minutes=1)
 HEARTBEAT = timedelta(minutes=1)
+# Shortest wait before a deadline re-evaluation (see _schedule).
+_MIN_RECHECK = timedelta(seconds=1)
 # How often the weather forecast is read.
 FORECAST_REFRESH = timedelta(minutes=30)
 # A reload, or a restart of Home Assistant, this soon after the previous
@@ -1003,9 +1005,9 @@ class GausSolarManager:
             self._timer = None
         deadline = self.engine.next_check_at()
         if deadline is not None:
-            self._timer = async_track_point_in_time(
-                self.hass, self._on_deadline, _aware(deadline)
-            )
+            # Never at or before now: it would fire at once, again and again.
+            at = max(_aware(deadline), dt_util.now() + _MIN_RECHECK)
+            self._timer = async_track_point_in_time(self.hass, self._on_deadline, at)
 
     # -- relays ------------------------------------------------------------
 
