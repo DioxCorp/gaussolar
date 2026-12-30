@@ -693,6 +693,16 @@ class Engine:
         return self._candidate_id, self._condition_since + self._start_wait()
 
     @property
+    def resume_countdown(self) -> tuple[str, datetime] | None:
+        """The paused Forced load that comes back next (the highest priority
+        one with room, see _check_resume) and when, if any is counting."""
+        for load in self._loads:
+            since = self._paused.get(load.load_id)
+            if since is not None:
+                return load.load_id, since + self._config.overload_resume_delay
+        return None
+
+    @property
     def config(self) -> GlobalConfig:
         return self._config
 

@@ -75,6 +75,12 @@ async def test_over_the_limit_a_forced_load_is_cut(hass, freezer, relays):
     hass.states.async_set("sensor.grid", "1000", W)
     await advance(hass, freezer, 1.5)
     assert state(hass, "switch.rad1") == "off"
+    # The panel shows its countdown, like a start.
+    from custom_components.gaussolar.panel import snapshot
+
+    starting = snapshot(hass, manager)["starting"]
+    assert starting["id"] == rad1
+    assert 0 < starting["in_s"] <= 60
     await advance(hass, freezer, 1)
     assert state(hass, "switch.rad1") == "on"
     assert manager.mode_of(rad1) is Mode.FORCED
